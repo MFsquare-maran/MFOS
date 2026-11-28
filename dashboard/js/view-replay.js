@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const M = window.MFOS, s = M.state, $ = M.$;
-  let map, boat, fullLine, homeMk;
+  let map, boat, fullLine, homeMk, planLine;
   let trip = null, idx = 0, timer = null, cum = [];
   let armedDelete = false;
 
@@ -31,6 +31,20 @@
     if (on) n.textContent = `● Aufnahme läuft: ${M.recorder.title()} · ${M.fmtDur(M.recorder.elapsed())} – wird beim Ende gespeichert`;
   }
 
+  /* ---------- Abweichung vom geplanten Weg (weisse gestrichelte Linie) ---------- */
+  function dev(t) {
+    if (!t._dev) {
+      const F = M.plan.frame(t.plan[0]), Q = t.plan.map(F.L); let sum = 0, max = 0, n = 0;
+      t.samples.forEach(sm => {
+        if (sm.speed < 0.5) return; const p = F.L(sm); let best = Infinity;
+        for (let i = 1; i < Q.length; i++) { const dx = Q[i][0] - Q[i - 1][0], dy = Q[i][1] - Q[i - 1][1], l = dx * dx + dy * dy, k = l ? Math.max(0, Math.min(1, ((p[0] - Q[i - 1][0]) * dx + (p[1] - Q[i - 1][1]) * dy) / l)) : 0, d = Math.hypot(p[0] - Q[i - 1][0] - k * dx, p[1] - Q[i - 1][1] - k * dy); if (d < best) best = d; }
+        sum += best; max = Math.max(max, best); n++;
+      });
+      t._dev = n ? `${M.fmtDist(sum / n)} / ${M.fmtDist(max)}` : '–';
+    }
+    return t._dev;
+  }
+
   /* ---------- Fahrt-Kennzahlen ---------- */
   function renderStats() {
     const box = $('#tripStats');
@@ -45,6 +59,7 @@
       kv('Energie', `${st.mah.toFixed(0)} mAh · ${st.wh.toFixed(1)} Wh`) +
       kv('Min. Spannung / max. Strom', `${st.minV.toFixed(2)} V / ${st.maxA.toFixed(1)} A`) +
       kv('Max. Temperatur ESC / Innen', `${st.maxEsc.toFixed(1)} / ${st.maxHull.toFixed(1)} °C`) +
+      (trip.plan ? kv('Abweichung vom Plan (Ø / max)', dev(trip)) : '') +
       kv('Ende', esc(trip.reason));
   }
 
@@ -57,6 +72,8 @@
     for (let i = 1; i < trip.samples.length; i++) cum.push(cum[i - 1] + M.geo.dist(trip.samples[i - 1], trip.samples[i]));
     if (fullLine) fullLine.remove();
     fullLine = L.layerGroup().addTo(map);
+    if (planLine) planLine.remove(); planLine = null;
+    if (trip.plan && trip.plan.length > 1) planLine = L.polyline(trip.plan.map(p => [p.lat, p.lon]), { color: '#ffffff', weight: 2, dashArray: '4 7', opacity: .9, interactive: false }).addTo(map);
     for (let i = 0; i < trip.samples.length - 1; i += 10) {
       const seg = trip.samples.slice(i, i + 11).map(p => [p.lat, p.lon]);
       L.polyline(seg, { color: colorFor(trip.samples[i].speed), weight: 4, opacity: .85 }).addTo(fullLine);

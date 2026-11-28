@@ -41,7 +41,7 @@
     w2: { part: PARTS.ledW2, col: 0xeaf1ff, emi: 1.5, glow: 0.15, gop: 0.65, light: 1.2, water: 0.45 }
   };
 
-  let boatShadow, waterY = 0.08, fenceCurtain, T = null, renderer, scene, camera, controls, model, boatRoot, boatPivot, size, waterMat, waterMesh, skyMesh, boatMarker, trail;
+  let boatShadow, zoneRibs = [], waterY = 0.08, fenceCurtain, T = null, renderer, scene, camera, controls, model, boatRoot, boatPivot, size, waterMat, waterMesh, skyMesh, boatMarker, trail;
   let ready = false, loading = false, failed = false, raf = 0, last = 0, lastSlow = 0, curView = 'chase', userMoved = false, showLabels = false, xray = false;
   let rudderPivot, rotorPivot, rudderAngle = 0, spin = 0, mode = 'boat', swayRX = 0, swayRZ = 0, swayY = 0, lastTrail = 0;
   const nodes = {}, leds = {}, boatLights = [], cards = [], xrayMats = [], buoys = [], markers = [], buoyLights = [], ribs = {};
@@ -469,13 +469,16 @@
     if (s.fence) {
       const poly = s.fence.poly.map(p => { const q = toWorld(p); return new T.Vector3(q.x, 0.1, q.z); }); poly.push(poly[0].clone());
       ribs.fence.update(poly, cam, 0.25, 0.003 - 0.0012 * mapAmt); ribs.fence.mesh.visible = true;
+      const zs = s.fence.zones || [];                                                  // Sperrflaechen: orange Linien
+      zs.forEach((z, k) => { if (!zoneRibs[k]) zoneRibs[k] = new Ribbon(30, 0xff9f43, 0.9); const zp = z.map(p => { const q = toWorld(p); return new T.Vector3(q.x, 0.1, q.z); }); zp.push(zp[0].clone()); zoneRibs[k].update(zp, cam, 0.25, 0.003 - 0.0012 * mapAmt); zoneRibs[k].mesh.visible = true; });
+      for (let k = zs.length; k < zoneRibs.length; k++) zoneRibs[k].mesh.visible = false;
       if (fenceCurtain.userData.sync !== s.fence.sync) {
         const nP = poly.length, arr = new Float32Array(nP * 6), ia = [];
         poly.forEach((q, i) => { arr.set([q.x, 0, q.z, q.x, 8, q.z], i * 6); if (i < nP - 1) { const a = 2 * i; ia.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
         fenceCurtain.geometry.dispose(); fenceCurtain.geometry = new T.BufferGeometry(); fenceCurtain.geometry.setAttribute('position', new T.BufferAttribute(arr, 3)); fenceCurtain.geometry.setIndex(ia); fenceCurtain.userData.sync = s.fence.sync;
       }
       fenceCurtain.visible = mapAmt < 0.5; fenceCurtain.scale.y = Math.min(400, Math.max(1, cam.y / 40));
-    } else { ribs.fence.mesh.visible = false; fenceCurtain.visible = false; }
+    } else { ribs.fence.mesh.visible = false; fenceCurtain.visible = false; zoneRibs.forEach(r => { r.mesh.visible = false; }); }
     // Ankunftsradius um die naechste Boje (echter Radius)
     if (nx) { const R = s.params.arriveRadius, ring = []; for (let a = 0; a <= 360; a += 6) { const q = toWorld(M.geo.move(nx.p, a, R)); ring.push(new T.Vector3(q.x, 0, q.z)); } ribs.arrive.update(ring, cam, 0.05, 0.003); ribs.arrive.mesh.visible = mapAmt < 0.5; } else ribs.arrive.mesh.visible = false;
   }

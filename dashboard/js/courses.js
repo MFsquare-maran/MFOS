@@ -40,7 +40,7 @@
     const maxHome = r.reduce((m, p) => Math.max(m, M.geo.dist(home, p)), 0);
     const speed = Math.max(M.speedLimit().kmh / 3.6, 0.3);   // m/s (Reisegeschwindigkeit bzw. Gas-Grenze)
     return {
-      count: wps.length, length, duration: length / speed, speed,
+      count: wps.length, length, duration: (M.plan && r.length > 1 ? M.plan.estimate(r, home, null).total : length / speed), speed,
       maxHome,
       hasHome: wps.some(w => w.home),
       startsAtHome: !!(wps[0] && wps[0].home), endsAtHome: !!(wps.length > 1 && wps[wps.length - 1].home)

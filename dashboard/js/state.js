@@ -49,10 +49,12 @@
     { key: 'maxThrottle', group: 'Navigation', label: 'Maximales Gas', unit: '%', min: 20, max: 100, step: 5, def: 70, hint: 'Harte Grenze. Die stärkere Begrenzung (Gas oder Tempo) gilt' },
     { key: 'arriveRadius', group: 'Navigation', label: 'Ankunftsradius', unit: 'm', min: 2, max: 30, step: 1, def: 8 },
     { key: 'loop', group: 'Navigation', label: 'Mission wiederholen', type: 'bool', def: true },
+    { key: 'loopCount', group: 'Navigation', label: 'Runden', min: 0, max: 99, step: 1, def: 0, hint: '0 = endlos (nur wenn «wiederholen» an ist)' },
     { key: 'failsafe', group: 'Sicherheit', label: 'Bei Verbindungsverlust', type: 'select', options: ['Stopp', 'Return Home', 'Position halten'], def: 'Return Home' },
     { key: 'linkTimeout', group: 'Sicherheit', label: 'Verbindungs-Timeout', unit: 's', min: 3, max: 120, step: 1, def: 10 },
     { key: 'battWarn', group: 'Akku', label: 'Warnschwelle', unit: 'V', min: 12, max: 17, step: 0.1, def: 14.4 },
     { key: 'battCrit', group: 'Akku', label: 'Kritische Schwelle', unit: 'V', min: 12, max: 17, step: 0.1, def: 13.8 },
+    { key: 'reserve', group: 'Akku', label: 'Reserve für Rückweg', unit: '%', min: 0, max: 80, step: 5, def: 25, hint: 'Anteil der Kapazität, der nach Kurs und Rückweg übrig bleiben soll (Checkliste)' },
     { key: 'battCap', group: 'Akku', label: 'Kapazität', unit: 'mAh', min: 500, max: 20000, step: 100, def: 5000 },
     { key: 'escWarn', group: 'Temperatur', label: 'ESC Warnung', unit: '°C', min: 30, max: 120, step: 1, def: 60 },
     { key: 'escCrit', group: 'Temperatur', label: 'ESC kritisch', unit: '°C', min: 30, max: 120, step: 1, def: 75 },
@@ -106,7 +108,7 @@
     pump: { mode: 'auto', on: false, speed: 100, since: null },   // Kuehlwasserpumpe fuer den ESC: Modus + Drehzahl in %
     light: 3,
     fence: null, rthRoute: null, rthIdx: 0, legRoute: null,               // Fahrgebiet {poly:[{lat,lon}], sync} (Pflicht) und Rueckweg im Fahrgebiet
-    mission: { wps: sampleWps(), active: 0, sync: 'ok', name: 'Rundkurs Nord', courseId: 'c-seed-1' },
+    mission: { wps: sampleWps(), active: 0, round: 1, sync: 'ok', name: 'Rundkurs Nord', courseId: 'c-seed-1' },
     params: defaultParams(), paramSync: 'ok',
     // Regler-Tuning: aktiver Satz im Boot (cur) und letzter guter Satz (good), siehe docs/schnittstelle.md 6a
     tune: { ...M.tuneStore.load(), rev: 1 },
@@ -149,7 +151,8 @@
   if (M.source === 'real') s.sim.offline = true;
   M.sampleWps = sampleWps;
   // Wegpunkt {home:true} = "Home einbeziehen": loest sich immer zur aktuellen Home-Position auf
-  M.resolveWps = (list, home) => list.map(w => (w.home ? { ...(home || s.home) } : w));
+  const EXTRA = ['speed', 'radius', 'hold', 'light'];
+  M.resolveWps = (list, home) => list.map(w => { if (!w.home) return w; const o = { ...(home || s.home) }; EXTRA.forEach(k => { if (w[k] != null) o[k] = w[k]; }); return o; });
   const wpAt = i => { const w = s.mission.wps[i]; return w ? (w.home ? s.home : w) : null; };
   const clone = o => JSON.parse(JSON.stringify(o));
   M.clone = clone;
@@ -235,13 +238,26 @@
     if (s.mode !== 'AUTO') s.legRoute = null;
     if (s.mode === 'AUTO') target = detour(wpAt(s.mission.active));
     else if (s.mode === 'RTH') target = s.rthRoute && s.rthIdx < s.rthRoute.length ? s.rthRoute[s.rthIdx] : s.home;
-    if (target && M.geo.dist(s.pos, target) < P.arriveRadius) {
-      const wps = s.mission.wps;
-      if (s.mode === 'RTH' && s.rthRoute && s.rthIdx < s.rthRoute.length - 1) { s.rthIdx++; target = s.rthRoute[s.rthIdx]; }
-      else if (s.mode === 'RTH') { s.mode = 'STOP'; s.endReason = 'Home erreicht'; target = null; M.log('Home erreicht'); }
-      else if (s.mission.active < wps.length - 1) { s.mission.active++; target = wpAt(s.mission.active); M.emit('mission'); }
-      else if (P.loop && wps.length > 1) { s.mission.active = 0; target = wpAt(0); M.emit('mission'); }
-      else { s.mode = 'STOP'; s.endReason = 'Mission abgeschlossen'; target = null; M.log('Mission abgeschlossen'); }
+    // Einstellungen des Abschnitts zum aktiven Wegpunkt (Tempo, Radius, Warten, Licht): docs/schnittstelle.md 5
+    const act = s.mode === 'AUTO' ? s.mission.wps[s.mission.active] : null, isWp = !!act && target === wpAt(s.mission.active);
+    if (s.mode === 'AUTO' && act && act.light != null) { if (s.lightBase == null) s.lightBase = s.light; if (s.light !== act.light) s.light = act.light; }
+    if (s.mode !== 'AUTO' && s.mode !== 'RTH' && s.lightBase != null) { s.light = s.lightBase; s.lightBase = null; }
+    if (s.hold && (s.mode !== 'AUTO' || s.hold.i !== s.mission.active)) s.hold = null;
+    let holding = false;
+    if (target && M.geo.dist(s.pos, target) < (isWp && act.radius != null ? act.radius : P.arriveRadius)) {
+      const wps = s.mission.wps, wait = isWp ? (act.hold || 0) : 0;
+      if (wait > 0 && !(s.hold && s.hold.done)) {
+        if (!s.hold) { s.hold = { until: s.now + wait * 1000, i: s.mission.active, done: false }; M.log(`Wartet ${wait} s an WP ${s.mission.active + 1}`); }
+        if (s.now < s.hold.until) holding = true; else s.hold.done = true;
+      }
+      if (!holding) {
+        s.hold = null;
+        if (s.mode === 'RTH' && s.rthRoute && s.rthIdx < s.rthRoute.length - 1) { s.rthIdx++; target = s.rthRoute[s.rthIdx]; }
+        else if (s.mode === 'RTH') { s.mode = 'STOP'; s.endReason = 'Home erreicht'; target = null; M.log('Home erreicht'); }
+        else if (s.mission.active < wps.length - 1) { s.mission.active++; target = wpAt(s.mission.active); M.emit('mission'); }
+        else if (P.loop && wps.length > 1 && !(P.loopCount > 0 && s.mission.round >= P.loopCount)) { s.mission.active = 0; s.mission.round = (s.mission.round || 1) + 1; target = wpAt(0); M.log(`Runde ${s.mission.round}`); M.emit('mission'); }
+        else { s.mode = 'STOP'; s.endReason = 'Mission abgeschlossen'; target = null; M.log('Mission abgeschlossen'); }
+      }
     }
     s.target = target;
 
@@ -251,7 +267,9 @@
       s.targetBrg = M.geo.bearing(s.pos, target);
       const err = wrap180(s.targetBrg - s.heading);
       rud = 50 + clamp(err / 40, -1, 1) * 50;
-      thr = P.cruiseSpeed / 14 * 100 * (Math.abs(err) > 60 ? 0.5 : 1);    // Boot-intern: Tempo -> Gas (14 km/h = 100 %)
+      const spd = s.mode === 'AUTO' && act && act.speed != null ? act.speed : P.cruiseSpeed;
+      thr = spd / 14 * 100 * (Math.abs(err) > 60 ? 0.5 : 1);    // Boot-intern: Tempo -> Gas (14 km/h = 100 %)
+      if (holding) { thr = 0; rud = 50; }                                   // wartet an einem Wegpunkt
     } else {
       s.targetBrg = null;
       if (s.mode === 'MANUAL') { thr = 25 + 15 * Math.sin(s.now / 9000); rud = 50 + 28 * Math.sin(s.now / 5500); }
@@ -357,10 +375,10 @@
   }
   M.actions = {
     // Fahrgebiet (Pflicht): Polygon, in dem sich das Boot bewegen darf. docs/schnittstelle.md 6b
-    setFence(poly) {
-      const err = M.fence.validate(poly, s.home);
+    setFence(poly, zones = []) {
+      const err = M.fence.validate(poly, s.home, zones);
       if (err) { M.toast('Fahrgebiet abgelehnt: ' + err, 'crit'); return false; }
-      return send(`Fahrgebiet setzen (${poly.length} Punkte)`, () => { s.fence = { poly: M.clone(poly), sync: Date.now() }; s.rthRoute = null; M.emit('fence'); }, 900);
+      return send(`Fahrgebiet setzen (${poly.length} Punkte)`, () => { s.fence = { poly: M.clone(poly), zones: M.clone(zones), sync: Date.now() }; s.rthRoute = null; M.emit('fence'); }, 900);
     },
     // Scharf schalten: ohne "armed" fahren weder Mission noch Return Home
     // ---- Verbindung ----
@@ -494,8 +512,15 @@
       if (!s.fence) return M.toast('Kein Fahrgebiet: im Missionsplaner zeichnen und senden', 'crit');
       if (!s.mission.wps.length) return M.toast('Keine Wegpunkte geladen', 'warn');
       if (s.mode === 'ESTOP') return M.toast('Erst NOT-AUS freigeben', 'warn');
-      send('Mission starten', () => { s.mode = 'AUTO'; if (s.mission.active >= s.mission.wps.length) s.mission.active = 0; M.emit('mission'); });
+      send('Mission starten', () => { s.mode = 'AUTO'; if (s.mission.active >= s.mission.wps.length) s.mission.active = 0; if (s.mission.active === 0) s.mission.round = 1; s.hold = null; M.emit('mission'); });
     },
+    // Ablauf: ab einem beliebigen Wegpunkt weiterfahren bzw. einen Punkt ueberspringen. Stopp = Pause, Start = Fortsetzen am aktiven Punkt.
+    setActive(i) {
+      const n = s.mission.wps.length; if (!n) return M.toast('Keine Wegpunkte geladen', 'warn');
+      i = Math.max(0, Math.min(n - 1, Math.round(i)));
+      send(`Weiter ab WP ${i + 1}`, () => { s.mission.active = i; s.hold = null; s.legRoute = null; if (i === 0) s.mission.round = 1; M.emit('mission'); }, 500);
+    },
+    skip() { const n = s.mission.wps.length; if (n) M.actions.setActive((s.mission.active + 1) % n); },
     // Manuell: Gas und Ruder kommen vom Sender (Funke); das Dashboard steuert nichts, zeigt nur an.
     manual() {
       if (!s.armed) return M.toast('Boot ist nicht scharf – erst scharf schalten', 'warn');
@@ -536,6 +561,7 @@
     // meta = { id, name } des Kurses, aus dem die Mission stammt (optional)
     sendMission(wps, meta = {}) {
       if (!wps.length) return M.toast('Keine Wegpunkte', 'warn');
+      if (wps.length > 500) return M.toast('Höchstens 500 Wegpunkte', 'warn');
       s.mission.sync = 'pending'; M.emit('mission');
       send(`Mission «${meta.name || 'ohne Namen'}» (${wps.length} WP)`, () => {
         const sameCourse = meta.id && meta.id === s.mission.courseId;

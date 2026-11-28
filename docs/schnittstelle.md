@@ -139,7 +139,9 @@ Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_act
 | `setLight` | `mode` 0–5 | – | Lichtmodus (Abschnitt 7) |
 | `setPumpMode` | `mode`: `auto`/`on`/`off` | – | Kühlpumpe |
 | `setPumpSpeed` | `percent` 10–100 | – | Drehzahl der Kühlpumpe |
-| `setMission` | `id`, `name`, `wps[]` | – | Kurs speichern (Flash). Schlüssel `wps` siehe unten |
+| `setMission` | `id`, `name`, `wps[]`, optional `part`, `parts` | – | Kurs speichern (Flash), höchstens 500 Wegpunkte. Wegpunkt: `{lat, lon}` oder `{home:true}`, dazu die **Abschnittseinstellungen** aus 6c. Ab 50 Punkten in Stücken senden (`part` 1…`parts`, Stücke in Reihenfolge, erst mit dem letzten gilt der Kurs). Lehnt ab: `too_many`, `outside_fence`, `invalid_arg` |
+| `setActive` | `index` (ab 0) | Mission geladen | ab diesem Wegpunkt weiterfahren (Zähler der Runde auf 1, wenn `index` 0). Wirkt auch im Stillstand: `start` macht dort weiter |
+| `skip` | – | Mission geladen | Punkt überspringen (wie `setActive` mit dem nächsten, am Ende mit 0) |
 | `setHome` | `lat`, `lon` | – | Home-Punkt speichern |
 | `setParams` | Objekt, nur die geänderten Schlüssel | – | Parameter speichern (Abschnitt 6) |
 | `resetConsumption` | – | – | `bat_mah`, `bat_wh` auf 0, auch im Flash |
@@ -181,6 +183,8 @@ Parameter gehören dem Boot (Flash) und werden mit `setParams` geändert. Das Bo
 | `maxThrottle` | % | 70 | 20–100 | Boot | harte Gasgrenze; **die stärkere Begrenzung von `cruiseSpeed` und `maxThrottle` gilt** |
 | `arriveRadius` | m | 8 | 2–30 | Boot | Kreis um Wegpunkt oder Home, ab dem er als erreicht gilt |
 | `loop` | bool | true | – | Boot | nach dem letzten Wegpunkt wieder bei 1 beginnen (nur bei mehr als einem Punkt) |
+| `loopCount` | Runden | 0 | 0–99 | Boot | Anzahl Durchläufe bei `loop`; 0 = endlos. Nach der letzten Runde: «Mission abgeschlossen» |
+| `reserve` | % | 25 | 0–80 | Dashboard | Anteil der Akku-Kapazität, der nach Kurs und Rückweg übrig bleiben soll (Checkliste) |
 | `failsafe` | Text | `Return Home` | `Stopp`, `Return Home`, `Position halten` | Boot | Aktion bei Verbindungsverlust |
 | `linkTimeout` | s | 10 | 3–120 | Boot | so lange ohne Befehl/Verbindung, bevor `failsafe` greift |
 | `pumpOn` | °C | 40 | 20–90 | Boot | Kühlpumpe ein ab dieser ESC-Temperatur (Modus `auto`) |
@@ -233,14 +237,31 @@ Das **Fahrgebiet** ist ein Polygon, das der Besitzer im Missionsplaner selbst ei
 
 | Befehl | Argumente | Bedeutung |
 |---|---|---|
-| `setFence` | `{poly: [{lat, lon}, …]}` | setzt das Fahrgebiet (ersetzt das alte) |
+| `setFence` | `{poly: [{lat, lon}, …], zones: [[{lat, lon}, …], …]}` | setzt das Fahrgebiet samt **Sperrflächen** (ersetzt das alte). `zones` ist optional |
 
-Das Boot prüft und lehnt sonst mit `{ok:false, error:"invalid_arg"}` ab: 3 bis 100 Punkte, keine Selbstüberschneidung, Fläche mindestens 100 m², Home liegt im Polygon. Es speichert die Form im Flash (rund 800 Byte) und meldet im Ereignis `boot` das Feld `fence` (`{points}`). Zustand: `fence` (Anzahl Punkte, 0 = keins).
+Das Boot prüft und lehnt sonst mit `{ok:false, error:"invalid_arg"}` ab: 3 bis 100 Punkte, keine Selbstüberschneidung, höchstens 5 Sperrflächen mit je 3 bis 24 Punkten, jede ganz im Fahrgebiet und ohne Selbstüberschneidung, Home in keiner Sperrfläche, Fläche mindestens 100 m², Home liegt im Polygon. Es speichert die Form im Flash (rund 800 Byte) und meldet im Ereignis `boot` das Feld `fence` (`{points}`). Zustand: `fence` (Anzahl Punkte, 0 = keins).
 
 Pflichten des Boots:
 - **Punkt im Polygon** in lokalen Metern um den ersten Punkt, nur mit gültigem GPS-Fix, mit Hysterese von 3 m. Ausserhalb: Ereignis `geofence_exit` (`dist_m` = Abstand zum Rand) und Stopp (Aktion offen, Abschnitt 13).
 - `setMission` lehnt Wegpunkte ausserhalb ab (`error:"outside_fence"`). Das Dashboard prüft vorab auch die **Strecken** zwischen den Wegpunkten.
 - **Return Home** fährt den **kürzesten Weg im Fahrgebiet** (Sichtbarkeitsgraph über die um 6 m nach innen versetzten Ecken, Dijkstra), nie die Gerade, wenn die ans Ufer führt. Gibt es keinen Weg, lehnt es `rth` ab (`error:"no_route"`). **Umweg auf der Mission:** Führt die Gerade zum nächsten Wegpunkt aus dem Fahrgebiet, findet das Boot selbständig den kürzesten Weg im Fahrgebiet zu diesem Punkt (gleiche Wegplanung) und fährt über die Zwischenpunkte; sobald die Gerade wieder frei ist, fährt es direkt weiter. Gibt es keinen Weg, stoppt es die Mission (Ereignis `stopped`, Grund «Kein Weg im Fahrgebiet»). Das Dashboard rechnet denselben Weg vorab und zeigt ihn (3D und Checkliste «Rückweg nach Home»).
+
+## 6c. Planer: Abschnitte, Muster, Schätzung
+
+**Einstellungen je Wegpunkt** (optional, gelten für den Abschnitt **zu** diesem Punkt; fehlt ein Wert, gilt die Voreinstellung aus den Parametern):
+
+| Schlüssel | Einheit | Bedeutung |
+|---|---|---|
+| `speed` | km/h | Tempo auf dem Abschnitt, statt `cruiseSpeed`; die Gasgrenze `maxThrottle` gilt weiter |
+| `radius` | m | Ankunftsradius an diesem Punkt, statt `arriveRadius` |
+| `hold` | s | an diesem Punkt anhalten und warten (0–3600), dann weiter |
+| `light` | 0–5 | Lichtmodus ab diesem Abschnitt; am Missionsende stellt das Boot den vorherigen Modus wieder ein |
+
+Das Boot setzt die Werte beim Start des Abschnitts bzw. bei der Ankunft und fällt danach auf die Voreinstellung zurück. Beim Warten bleibt der Modus `AUTO` (Gas 0, Ruder mittig).
+
+**Ablauf:** `stop` pausiert die Mission, `start` macht am aktiven Punkt weiter, `setActive`/`skip` springen zu einem anderen Punkt.
+
+**Was nur das Dashboard rechnet** (im Browser, das Boot bekommt immer nur Wegpunkte): Muster im Suchgebiet (Bahnen hin und her oder Schnecke von aussen nach innen, mit Bahnabstand, Richtung, Randabstand und Wendekreis; Bahnen werden am Fahrgebiet und an Sperrflächen abgeschnitten, bei engen Bahnen wird jede n-te Bahn gefahren), Vorlagen (Kreis, Acht, Slalom, Rechteck), Werkzeuge (verschieben, drehen, spiegeln, umkehren, kopieren), Schätzung von Dauer und Akku (Modell wie in der Simulation: 0,9 A Grundlast + Gas^1,6 · 14 A; 14 km/h bei 100 % Gas ist **nicht gemessen**), Prüfung «Akku reicht für Kurs, Rückweg und Reserve» und die Vorschau im Zeitraffer. Ein Server-Rechner dafür ist später möglich; die Wegpunktliste bleibt die Schnittstelle.
 
 ## 7. Licht, Pumpe, Aktoren
 
@@ -269,7 +290,7 @@ Modi (`mode`): `MANUAL` (Fernsteuerung, Gas und Ruder vom Sender), `SOFT` (Tempo
 
 Das Dashboard zeigt sie bei jedem «Scharf schalten» (Live und Tuning). Sie ist ein Schritt für den **Menschen**; das Boot kennt sie nicht und darf sich nicht darauf verlassen (Schranken gelten im Boot).
 
-- **Automatisch geprüft** (das Dashboard liest die Telemetrie und den Zustand selbst): Verbindung, Fahrgebiet gesetzt, Boot im Fahrgebiet, Rückweg nach Home möglich (bei Mission zusätzlich Wegpunkte und Strecken im Fahrgebiet), Alter der letzten Meldung (> 10 s sperrt), GPS (Fix, Satelliten, HDOP), Leck-Sensor, Akku (`battWarn`/`battCrit`), ESC-Temperatur, Funksignal, Lage (Roll/Pitch > 20° warnt), Innenraum-Temperatur, Testmodus aus. Bei Fahrt zusätzlich: Kurs geladen, Akku reicht für die Kurslänge (Rest geteilt durch nötige Zeit, unter 1,0 sperrt, unter 1,5 warnt), Kurs/Home/Einstellungen vom Boot bestätigt. ✕ sperrt das Scharfschalten, ! warnt nur.
+- **Automatisch geprüft** (das Dashboard liest die Telemetrie und den Zustand selbst): Verbindung, Fahrgebiet gesetzt, Boot im Fahrgebiet, Rückweg nach Home möglich (bei Mission zusätzlich Wegpunkte und Strecken im Fahrgebiet und «Akku reicht für Kurs, Rückweg und Reserve»), Alter der letzten Meldung (> 10 s sperrt), GPS (Fix, Satelliten, HDOP), Leck-Sensor, Akku (`battWarn`/`battCrit`), ESC-Temperatur, Funksignal, Lage (Roll/Pitch > 20° warnt), Innenraum-Temperatur, Testmodus aus. Bei Fahrt zusätzlich: Kurs geladen, Akku reicht für die Kurslänge (Rest geteilt durch nötige Zeit, unter 1,0 sperrt, unter 1,5 warnt), Kurs/Home/Einstellungen vom Boot bestätigt. ✕ sperrt das Scharfschalten, ! warnt nur.
 - **Von Hand abzuhaken** (alle Pflicht). Fahrt: Wasser und Propeller frei; Rumpf dicht und Akku gesichert; Kurs und Home geprüft. Tuning zusätzlich: Sender an und NOT-AUS in Reichweite, Rückholplan bekannt, mindestens 50 m freie Wasserfläche, Boot während der Tests beobachten (bei Auffälligkeit NOT-AUS).
 - Umgesetzt in `dashboard/js/ui.js` (`M.preflight`, `M.preflightAuto`, `M.preflightChecks`).
 

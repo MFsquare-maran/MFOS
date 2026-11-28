@@ -37,8 +37,9 @@ Befehlsform `{"id","cmd","args","ts","ttl_ms"}`; **verfallene Befehle werden nic
 |---|---|---|
 | ☐ | Fahren | `arm`, `disarm`, `start`, `manual`, `soft` + `setSoftSpeed`, `stop`, `rth`, `estop`, `release` |
 | ☐ | Konfiguration | `setMission` (auch `{home:true}`), `setHome`, `setParams` |
-| ☐ | **Fahrgebiet (neu)** | **`setFence`** (siehe Abschnitt 4) |
+| ☐ | **Fahrgebiet (neu)** | **`setFence`** mit Sperrflächen (siehe Abschnitt 4) |
 | ☐ | Aktoren | `setLight` 0–5, `setPumpMode`, `setPumpSpeed` 10–100 |
+| ☐ | **Ablauf (neu)** | `setActive`, `skip`, `setMission` in Stücken (`part`/`parts`, bis 500 Punkte) |
 | ☐ | Zähler | `resetConsumption`, `resetLteData` |
 | ☐ | Verbindung | `setNetMode`, `setWifi`, `forgetWifi` |
 | ☐ | Test | `testStart`, `testEnd`, `testSet` (Motor mit Totmann ≤ 10 s, Pumpe ≤ 30 s) |
@@ -49,13 +50,13 @@ Befehlsform `{"id","cmd","args","ts","ttl_ms"}`; **verfallene Befehle werden nic
 Vertrag: schnittstelle **6b**. Das Dashboard zeichnet das Polygon im Missionsplaner und sendet `setFence {poly:[{lat,lon}, …]}`.
 
 - ☐ Speichern im Flash (rund 800 Byte), Meldung im Ereignis `boot` und im Zustand.
-- ☐ Prüfen und sonst `{ok:false, error:"invalid_arg"}`: 3 bis 100 Punkte, keine Selbstüberschneidung, Fläche ≥ 100 m², Home liegt drin.
+- ☐ Prüfen und sonst `{ok:false, error:"invalid_arg"}`: 3 bis 100 Punkte, keine Selbstüberschneidung, Fläche ≥ 100 m², Home liegt drin und in keiner Sperrfläche; höchstens 5 **Sperrflächen** (je 3 bis 24 Punkte, ganz im Gebiet).
 - ☐ **Ohne Fahrgebiet lehnen `arm`, `start` und `rth` ab** (`error:"no_fence"`).
 - ☐ Laufend prüfen: Punkt im Polygon (lokale Meter um den ersten Punkt, Strahlverfahren), nur mit gültigem GPS-Fix, Hysterese 3 m. Verlassen: Ereignis `geofence_exit` mit `dist_m` und eine **Aktion (noch zu entscheiden, schnittstelle 13 Punkt 3)**.
 - ☐ `setMission` lehnt Wegpunkte ausserhalb ab (`error:"outside_fence"`).
-- ☐ **Return Home** fährt den **kürzesten Weg im Fahrgebiet**: Sichtbarkeitsgraph über die um 6 m nach innen versetzten Ecken, Dijkstra (Beispiel: `dashboard/js/fence.js`, Funktion `route`). Kein Weg: `rth` ablehnen (`error:"no_route"`).
+- ☐ **Return Home** fährt den **kürzesten Weg im Fahrgebiet**: Sichtbarkeitsgraph über die um 6 m versetzten Ecken des Randes und der Sperrflächen, Dijkstra (Beispiel: `dashboard/js/fence.js`, Funktion `route`). Kein Weg: `rth` ablehnen (`error:"no_route"`).
 - ☐ **Umweg auf der Mission:** Führt die Gerade zum nächsten Wegpunkt aus dem Gebiet, plant das Boot selbständig den kürzesten Weg im Gebiet zu diesem Punkt, fährt über die Zwischenpunkte und fährt direkt weiter, sobald die Gerade frei ist. Kein Weg: Mission stoppen (Ereignis `stopped`, Grund «Kein Weg im Fahrgebiet»). Das Dashboard simuliert genau das (`js/state.js`, `detour`).
-- ◐ Hilfsklasse `firmware/lib/Geofence/` (Punkt im Polygon, Abstand zum Rand, Gerade verlässt das Gebiet). **Ungebaut, ungetestet, ohne Wegplanung.** Die Wegplanung muss auf dem ESP32 gerechnet werden (bis 102 Knoten, einmalig beim Start von Return Home und je Strecke; im Browser dauert sie unter 100 ms).
+- ◐ Hilfsklasse `firmware/lib/Geofence/` (Punkt im Polygon, Abstand zum Rand, Gerade verlässt das Gebiet). **Ungebaut, ungetestet, ohne Wegplanung.** Die Wegplanung muss auf dem ESP32 gerechnet werden (bis etwa 250 Knoten mit Sperrflächen, einmalig beim Start von Return Home und je Strecke; im Browser dauert sie unter 100 ms).
 
 ## 5. Sicherheit (nie abschwächen, `CLAUDE.md`)
 
@@ -67,6 +68,16 @@ Vertrag: schnittstelle **6b**. Das Dashboard zeichnet das Polygon im Missionspla
 - ☐ Aktion bei kritischem Akku (`battCrit`) und kritischer ESC-Temperatur (`escCrit`): noch zu entscheiden (schnittstelle 13 Punkt 4).
 - ☐ Alle Schranken gelten im Boot; das Dashboard zeigt sie nur an.
 - ☐ Kein Zugangsdaten-, Schlüssel- oder `.env`-Eintrag im Repository.
+
+## 5a. Planer: Abschnitte und Ablauf (neu)
+
+Vertrag: schnittstelle **6c**.
+
+- ☐ Wegpunkte mit **Abschnittseinstellungen** lesen und anwenden: `speed` (statt `cruiseSpeed`, `maxThrottle` gilt weiter), `radius` (statt `arriveRadius`), `hold` (anhalten und N Sekunden warten, Modus bleibt `AUTO`), `light` (Lichtmodus ab dem Abschnitt, am Ende den vorherigen wiederherstellen).
+- ☐ Parameter `loopCount` (Runden, 0 = endlos) bei `loop`; Zustand `wp_active` und die Runde melden.
+- ☐ `setActive`, `skip`; `stop` pausiert, `start` macht am aktiven Punkt weiter.
+- ☐ Mission in Stücken empfangen (`part`/`parts`, bis 500 Punkte, erst mit dem letzten Stück gültig); Speicher im Flash pro Punkt rund 20 Byte.
+- Das Boot berechnet **keine** Muster: Suchgebiete, Vorlagen und Schätzungen macht das Dashboard (Wegpunktliste ist die Schnittstelle).
 
 ## 6. Fahren und Regelung
 

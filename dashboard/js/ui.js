@@ -194,9 +194,8 @@
         list.push(row('Strecken im Fahrgebiet', noWay ? 'fail' : bad ? 'warn' : 'ok', noWay ? `${noWay} Strecke(n) ohne Weg im Gebiet` : bad ? `${bad} Strecke(n) führen aus dem Gebiet: das Boot fährt einen Umweg im Gebiet` : 'alle Strecken frei'));
       }
       if (wps.length) {
-        let len = 0, p = s.pos; wps.forEach(w => { len += M.geo.dist(p, w); p = w; });
-        const need = len / Math.max(M.speedLimit().kmh / 3.6, 0.1), have = Math.max(0, P.battCap - s.power.mah) / Math.max(s.power.a * 1000, 1000) * 3600;
-        list.push(row('Akku reicht für den Kurs', have < need ? 'fail' : have < need * 1.5 ? 'warn' : 'ok', `${M.fmtDist(len)}, ca. ${M.fmtDur(need)} nötig, Rest ca. ${M.fmtDur(have)}`));
+        const est = M.plan.estimate(wps, s.home, s.pos), bt = M.plan.battery(est), pct = v => Math.round(v / (P.battCap / 1000) * 100), rounds = est.rounds === 0 ? 1 : est.rounds;
+        list.push(row('Akku reicht für Kurs, Rückweg und Reserve', est.noWay ? 'fail' : bt.state, est.noWay ? 'eine Strecke hat keinen Weg im Fahrgebiet' : `${M.fmtDist(est.dist * rounds)}, ca. ${M.fmtDur(est.total * rounds)}: Kurs ${pct(est.ah * rounds)} %${est.back ? ' + Rückweg ' + pct(est.back.ah) + ' %' : ''} + Reserve ${P.reserve} % gegen frei ${pct(bt.have)} %${est.rounds === 0 && P.loop ? ' (eine Runde, endlos)' : ''}`));
       }
       const pend = [s.mission.sync, s.homeSync, s.paramSync].some(x => x && x !== 'ok');
       list.push(row('Boot hat alles bestätigt', pend ? 'fail' : 'ok', pend ? 'Kurs, Home oder Einstellungen noch nicht bestätigt' : 'Kurs, Home, Einstellungen'));

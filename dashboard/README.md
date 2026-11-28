@@ -147,3 +147,12 @@ Arbeitsregeln für Änderungen am Dashboard stehen in [`../CLAUDE.md`](../CLAUDE
 ## Fahrgebiet (Pflicht)
 
 Missionsplaner → Karte «Fahrgebiet (Pflicht)»: Punkte auf die Karte klicken, ziehen, per Doppelklick löschen, über die kleinen Punkte auf der Linie einfügen. «An Boot senden» schickt `setFence` (`docs/schnittstelle.md` 6b). Ohne Fahrgebiet ist Scharfschalten gesperrt. Rechnung in `js/fence.js`, Oberfläche in `js/view-fence.js`.
+
+
+## Missionsplaner (Reiter Kurs, Werkzeuge, Muster, Gebiet)
+
+- **Kurs:** Wegpunkte setzen, ziehen, auf der Linie einfügen; ein Klick auf einen Punkt öffnet die **Einstellungen für den Abschnitt zu diesem Punkt** (Tempo, Ankunftsradius, Warten, Licht). Rückgängig/Wiederholen (Strg+Z, Strg+Y). Schätzung von Strecke, Dauer, Akku. Ablauf: weiter ab einem Punkt, überspringen, Runden.
+- **Werkzeuge:** Auswahl (Haken oder Umschalt-Klick), verschieben, drehen, spiegeln, umkehren, kopieren; Vorlagen Kreis, Acht, Slalom, Rechteck.
+- **Muster:** zweites Netz als Suchgebiet, daraus Bahnen oder eine Schnecke (`js/plan.js`, im Browser); wenn das Fahrgebiet einen Teil abschneidet, steht eine Warnung dabei. Wendekreis ist nicht gemessen.
+- **Gebiet:** Fahrgebiet (Pflicht) und Sperrflächen.
+- **Vorschau:** Kurs im Zeitraffer abspielen (Tempo, Warten, Umwege im Fahrgebiet).

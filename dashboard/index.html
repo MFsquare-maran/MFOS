@@ -6,7 +6,7 @@
 <title>MFOS Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/style.css?v=84">
+<link rel="stylesheet" href="css/style.css?v=94">
 </head>
 <body>
 <div class="app">
@@ -218,69 +218,153 @@
         <div class="mission-grid">
           <div class="card map-card">
             <div class="map-wrap"><div id="missionMap" class="map"></div></div>
-            <div class="map-tools">
-              <span class="muted small">Karte anklicken = Wegpunkt hinzufügen · Marker ziehen = verschieben · Kreis = Ankunftsradius</span>
+            <div class="map-tools plan-bar">
+              <button class="btn" id="pvPlay" title="Kurs im Zeitraffer abspielen (Tempo, Warten, Umwege im Fahrgebiet)">▶ Vorschau</button>
+              <select id="pvSpeed" aria-label="Zeitraffer"><option value="10">10×</option><option value="60" selected>60×</option><option value="300">300×</option></select>
+              <input type="range" id="pvPos" min="0" max="1000" value="0" aria-label="Position in der Vorschau">
+              <span class="small" id="pvInfo">–</span>
             </div>
+            <div class="plan-est small" id="mEst"></div>
+            <div class="map-tools"><span class="muted small" id="mHint">Karte anklicken = Wegpunkt · Marker ziehen = verschieben · auf die Linie klicken = Punkt einfügen · Kreis = Ankunftsradius</span></div>
           </div>
           <div class="side">
-            <div class="card">
-              <div class="card-head">
-                <h3>Wegpunkte</h3>
-                <span class="tag" id="mSync">–</span>
+            <div class="tabs" id="mTabs" role="tablist">
+              <button class="tab active" role="tab" data-mt="course">Kurs</button>
+              <button class="tab" role="tab" data-mt="tools">Werkzeuge</button>
+              <button class="tab" role="tab" data-mt="pattern">Muster</button>
+              <button class="tab" role="tab" data-mt="area">Gebiet</button>
+            </div>
+
+            <div class="mt-pane active" data-mpane="course">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Wegpunkte</h3>
+                  <div class="btn-row tight"><button class="btn ghost" id="mUndo" title="Rückgängig (Strg+Z)">↶</button><button class="btn ghost" id="mRedo" title="Wiederholen (Strg+Y)">↷</button><span class="tag" id="mSync">–</span></div>
+                </div>
+                <ol class="wp-list" id="wpList"></ol>
+                <div class="kv two" id="mTotals">
+                  <div><span>Strecke</span><b id="mDist">–</b></div>
+                  <div><span>Geschätzte Dauer</span><b id="mDur">–</b></div>
+                </div>
+                <div class="save-row">
+                  <input type="text" id="mName" placeholder="Kursname" maxlength="60">
+                  <button class="btn" id="mSave">Als Kurs speichern</button>
+                </div>
+                <div class="btn-row">
+                  <button class="btn primary" id="mSend"><i data-icon="upload"></i> An Boot senden</button>
+                  <button class="btn" id="mHome" title="Home als Wegpunkt einfügen (z. B. Start oder Ende)">+ Home (H)</button>
+                  <button class="btn" id="mSample">Beispielkurs</button>
+                  <button class="btn ghost" id="mClear">Leeren</button>
+                </div>
+                <p class="muted small">Ein Klick auf einen Punkt in der Liste öffnet die Einstellungen für den Abschnitt <b>zu</b> diesem Punkt: Tempo, Ankunftsradius, Warten, Licht.</p>
               </div>
-              <ol class="wp-list" id="wpList"></ol>
-              <div class="kv two" id="mTotals">
-                <div><span>Strecke</span><b id="mDist">–</b></div>
-                <div><span>Geschätzte Dauer</span><b id="mDur">–</b></div>
+              <div class="card" id="flowCard">
+                <div class="card-head"><h3>Ablauf</h3><span class="tag" id="fwState">–</span></div>
+                <div class="form">
+                  <div class="field"><label for="fwFrom">Weiter ab Punkt</label><select id="fwFrom"></select></div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn" id="fwGo">Weiter ab hier</button>
+                  <button class="btn" id="fwSkip">Punkt überspringen</button>
+                  <button class="btn ghost" id="fwReset">Von vorn</button>
+                </div>
+                <p class="muted small">Wirkt auf die Mission, die auf dem Boot aktiv ist. <b>Stopp</b> pausiert, <b>Mission starten</b> macht am aktiven Punkt weiter. Runden und Wiederholen stehen unten bei den Missions-Parametern.</p>
               </div>
-              <div class="save-row">
-                <input type="text" id="mName" placeholder="Kursname" maxlength="60">
-                <button class="btn" id="mSave">Als Kurs speichern</button>
+              <div class="card">
+                <div class="card-head"><h3>Home-Position</h3><span class="tag" id="hSync">–</span></div>
+                <div class="form">
+                  <div class="field wideinp"><label for="hLat">Breite</label><div class="inwrap"><input type="number" id="hLat" step="0.00001"><span class="unit">°</span></div></div>
+                  <div class="field wideinp"><label for="hLon">Länge</label><div class="inwrap"><input type="number" id="hLon" step="0.00001"><span class="unit">°</span></div></div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn" id="hPick">Auf Karte wählen</button>
+                  <button class="btn" id="hBoat">Boot-Position</button>
+                  <button class="btn primary" id="hSend"><i data-icon="upload"></i> An Boot senden</button>
+                </div>
+                <p class="muted small">Ziel von «Return Home». Der Marker «H» lässt sich auch ziehen.</p>
               </div>
-              <div class="btn-row">
-                <button class="btn primary" id="mSend"><i data-icon="upload"></i> An Boot senden</button>
-                <button class="btn" id="mHome" title="Home als Wegpunkt einfügen (z. B. Start oder Ende)">+ Home (H)</button>
-                <button class="btn" id="mSample">Beispielkurs</button>
-                <button class="btn ghost" id="mClear">Leeren</button>
+              <div class="card">
+                <h3>Missions-Parameter</h3>
+                <div class="form" id="mParams"></div>
+                <p class="notice" id="mLimit" hidden></p>
+                <p class="muted small">Gleiche Werte wie unter «Einstellungen». Einstellungen an einem Punkt gehen vor.</p>
               </div>
             </div>
-            <div class="card">
-              <div class="card-head">
-                <h3>Home-Position</h3>
-                <span class="tag" id="hSync">–</span>
+
+            <div class="mt-pane" data-mpane="tools">
+              <div class="card" id="toolCard">
+                <div class="card-head"><h3>Bearbeiten</h3><span class="tag" id="toSel">alle</span></div>
+                <p class="muted small">Punkte in der Liste anhaken oder auf der Karte mit Umschalt anklicken. Ohne Auswahl wirken die Werkzeuge auf den ganzen Kurs.</p>
+                <div class="btn-row">
+                  <button class="btn" id="toAll">Alle</button><button class="btn" id="toNone">Keine</button>
+                  <button class="btn" id="toDup" title="Auswahl kopieren (12 m versetzt angehängt)">Kopieren</button>
+                  <button class="btn" id="toRev" title="Reihenfolge umkehren">Umkehren</button>
+                  <button class="btn danger" id="toDel">Löschen</button>
+                </div>
+                <div class="form">
+                  <div class="field"><label for="toStep">Verschieben um</label><div class="inwrap"><input type="number" id="toStep" value="10" min="1" max="2000" step="1"><span class="unit">m</span></div></div>
+                  <div class="field"><label for="toRot">Drehen um</label><div class="inwrap"><input type="number" id="toRot" value="15" min="1" max="180" step="1"><span class="unit">°</span></div></div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn" id="toW" title="nach Westen">◀</button><button class="btn" id="toN" title="nach Norden">▲</button><button class="btn" id="toS" title="nach Süden">▼</button><button class="btn" id="toE" title="nach Osten">▶</button>
+                  <button class="btn" id="toRotL" title="gegen den Uhrzeigersinn">⟲</button><button class="btn" id="toRotR" title="im Uhrzeigersinn">⟳</button>
+                  <button class="btn" id="toMirNS" title="an der Nord-Süd-Achse spiegeln">⇋</button><button class="btn" id="toMirEW" title="an der Ost-West-Achse spiegeln">⇅</button>
+                </div>
               </div>
-              <div class="form">
-                <div class="field wideinp"><label for="hLat">Breite</label><div class="inwrap"><input type="number" id="hLat" step="0.00001"><span class="unit">°</span></div></div>
-                <div class="field wideinp"><label for="hLon">Länge</label><div class="inwrap"><input type="number" id="hLon" step="0.00001"><span class="unit">°</span></div></div>
+              <div class="card" id="tplCard">
+                <h3>Vorlage einfügen</h3>
+                <div class="form">
+                  <div class="field"><label for="tpType">Form</label><select id="tpType"><option value="circle">Kreis</option><option value="eight">Acht</option><option value="slalom">Slalom</option><option value="rect">Rechteck</option></select></div>
+                  <div class="field"><label for="tpA" id="tpALbl">Radius</label><div class="inwrap"><input type="number" id="tpA" value="40" min="5" max="1000" step="5"><span class="unit">m</span></div></div>
+                  <div class="field" id="tpBf"><label for="tpB">Höhe</label><div class="inwrap"><input type="number" id="tpB" value="80" min="5" max="1000" step="5"><span class="unit">m</span></div></div>
+                  <div class="field" id="tpNf"><label for="tpN">Punkte</label><div class="inwrap"><input type="number" id="tpN" value="12" min="2" max="60" step="1"></div></div>
+                  <div class="field"><label for="tpAng">Drehung</label><div class="inwrap"><input type="number" id="tpAng" value="0" min="0" max="359" step="5"><span class="unit">°</span></div></div>
+                  <div class="field"><label for="tpAt">Mitte bei</label><select id="tpAt"><option value="map">Kartenmitte</option><option value="boat">Boot</option><option value="home">Home</option></select></div>
+                </div>
+                <div class="btn-row"><button class="btn primary" id="tpAdd">Anhängen</button><button class="btn" id="tpRep">Kurs ersetzen</button></div>
+                <p class="muted small">Gut für Testkurse beim Tuning der Regler (Kreis, Acht, Slalom).</p>
               </div>
-              <div class="btn-row">
-                <button class="btn" id="hPick">Auf Karte wählen</button>
-                <button class="btn" id="hBoat">Boot-Position</button>
-                <button class="btn primary" id="hSend"><i data-icon="upload"></i> An Boot senden</button>
-              </div>
-              <p class="muted small">Ziel von «Return Home». Der Marker «H» lässt sich auch ziehen.</p>
             </div>
-            <div class="card" id="fenceCard">
-              <div class="card-head">
-                <h3>Fahrgebiet (Pflicht)</h3>
-                <span class="tag" id="fcState">–</span>
+
+            <div class="mt-pane" data-mpane="pattern">
+              <div class="card" id="pgCard">
+                <div class="card-head"><h3>Suchgebiet mit Muster</h3><span class="tag" id="pgState">–</span></div>
+                <p class="muted small">Zeichne ein zweites Netz. Daraus wird ein Muster aus Wegpunkten berechnet, im Browser, mit Vorschau. Bahnen werden am Fahrgebiet und an Sperrflächen abgeschnitten.</p>
+                <div class="btn-row">
+                  <button class="btn" id="pgDraw">Punkte setzen</button><button class="btn" id="pgUndo">Letzten Punkt weg</button><button class="btn ghost" id="pgClear">Leeren</button>
+                </div>
+                <div class="form">
+                  <div class="field"><label for="pgType">Muster</label><select id="pgType"><option value="lanes">Bahnen (hin und her)</option><option value="spiral">Schnecke (von aussen nach innen)</option></select></div>
+                  <div class="field"><label for="pgSpace">Bahnabstand</label><div class="inwrap"><input type="number" id="pgSpace" value="15" min="2" max="200" step="1"><span class="unit">m</span></div></div>
+                  <div class="field" id="pgAngF"><label for="pgAngle">Bahnrichtung<small>leer = automatisch</small></label><div class="inwrap"><input type="number" id="pgAngle" min="0" max="179" step="5" placeholder="auto"><span class="unit">°</span></div></div>
+                  <div class="field"><label for="pgMargin">Randabstand</label><div class="inwrap"><input type="number" id="pgMargin" value="8" min="0" max="100" step="1"><span class="unit">m</span></div></div>
+                  <div class="field" id="pgTurnF"><label for="pgTurn">Wendekreis<small>nicht gemessen</small></label><div class="inwrap"><input type="number" id="pgTurn" value="6" min="0" max="100" step="1"><span class="unit">m</span></div></div>
+                  <div class="field"><label for="pgSpeed">Tempo<small>leer = Voreinstellung</small></label><div class="inwrap"><input type="number" id="pgSpeed" min="0.5" max="14" step="0.5" placeholder="–"></div></div>
+                </div>
+                <p class="notice" id="pgMsg" hidden></p>
+                <div class="btn-row"><button class="btn primary" id="pgApply" disabled>Als Kurs übernehmen</button><button class="btn" id="pgAppend" disabled>Anhängen</button></div>
+                <p class="muted small">Punkt ziehen = verschieben · Doppelklick = löschen · kleiner Punkt auf der Linie = einfügen.</p>
               </div>
-              <p class="muted small">Zeichne das Netz, in dem sich das Boot bewegen darf (zum Beispiel der Teil des Sees mit Abstand zum Ufer). Ohne Fahrgebiet lässt sich das Boot nicht scharf schalten. Beim Return Home fährt es nur innerhalb dieser Fläche.</p>
-              <div class="btn-row">
-                <button class="btn" id="fcDraw">Punkte setzen</button>
-                <button class="btn" id="fcUndo">Letzten Punkt weg</button>
-                <button class="btn ghost" id="fcClear">Entwurf leeren</button>
-              </div>
-              <p class="notice" id="fcMsg" hidden></p>
-              <ul class="lk-issues small" id="fcIssues"></ul>
-              <div class="btn-row"><button class="btn primary" id="fcSend" disabled><i data-icon="upload"></i> Fahrgebiet an Boot senden</button></div>
-              <p class="muted small">Punkt ziehen = verschieben · Doppelklick auf einen Punkt = löschen · kleiner Punkt auf der Linie = neuen Punkt einfügen. Höchstens 100 Punkte.</p>
             </div>
-            <div class="card">
-              <h3>Missions-Parameter</h3>
-              <div class="form" id="mParams"></div>
-              <p class="notice" id="mLimit" hidden></p>
-              <p class="muted small">Gleiche Werte wie unter «Einstellungen».</p>
+
+            <div class="mt-pane" data-mpane="area">
+              <div class="card" id="fenceCard">
+                <div class="card-head"><h3>Fahrgebiet (Pflicht)</h3><span class="tag" id="fcState">–</span></div>
+                <p class="muted small">Zeichne das Netz, in dem sich das Boot bewegen darf (zum Beispiel der Teil des Sees mit Abstand zum Ufer). Ohne Fahrgebiet lässt sich das Boot nicht scharf schalten. Beim Return Home und bei Umwegen fährt es nur innerhalb dieser Fläche.</p>
+                <div class="btn-row">
+                  <button class="btn" id="fcDraw">Punkte setzen</button>
+                  <button class="btn" id="fcUndo">Letzten Punkt weg</button>
+                  <button class="btn ghost" id="fcClear">Entwurf leeren</button>
+                </div>
+                <h4 class="sub">Sperrflächen im Gebiet</h4>
+                <p class="muted small">Inseln, Bojenfelder oder Badezonen: Dort fährt das Boot nie hinein (höchstens 5).</p>
+                <ul class="zo-list" id="zoList"></ul>
+                <div class="btn-row"><button class="btn" id="zoNew">+ Sperrfläche zeichnen</button></div>
+                <p class="notice" id="fcMsg" hidden></p>
+                <ul class="lk-issues small" id="fcIssues"></ul>
+                <div class="btn-row"><button class="btn primary" id="fcSend" disabled><i data-icon="upload"></i> Fahrgebiet an Boot senden</button></div>
+                <p class="muted small">Punkt ziehen = verschieben · Doppelklick auf einen Punkt = löschen · kleiner Punkt auf der Linie = neuen Punkt einfügen. Höchstens 100 Punkte (Sperrfläche 24).</p>
+              </div>
             </div>
           </div>
         </div>
@@ -592,26 +676,28 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
-<script src="js/tune-defs.js?v=84"></script>
-<script src="js/state.js?v=84"></script>
-<script src="js/fence.js?v=84"></script>
-<script src="js/ui.js?v=84"></script>
-<script src="js/courses.js?v=84"></script>
-<script src="js/recorder.js?v=84"></script>
-<script src="js/map.js?v=84"></script>
-<script src="js/view-live.js?v=84"></script>
-<script src="js/view-details.js?v=84"></script>
-<script src="js/view-boat.js?v=84"></script>
-<script src="js/view-mission.js?v=84"></script>
-<script src="js/view-fence.js?v=84"></script>
-<script src="js/tune-sim.js?v=84"></script>
-<script src="js/view-tuning.js?v=84"></script>
-<script src="js/view-tests.js?v=84"></script>
-<script src="js/view-courses.js?v=84"></script>
-<script src="js/view-energy.js?v=84"></script>
-<script src="js/view-control.js?v=84"></script>
-<script src="js/view-replay.js?v=84"></script>
-<script src="js/view-status.js?v=84"></script>
-<script src="js/app.js?v=84"></script>
+<script src="js/tune-defs.js?v=94"></script>
+<script src="js/state.js?v=94"></script>
+<script src="js/fence.js?v=94"></script>
+<script src="js/ui.js?v=94"></script>
+<script src="js/courses.js?v=94"></script>
+<script src="js/recorder.js?v=94"></script>
+<script src="js/map.js?v=94"></script>
+<script src="js/view-live.js?v=94"></script>
+<script src="js/view-details.js?v=94"></script>
+<script src="js/view-boat.js?v=94"></script>
+<script src="js/plan.js?v=94"></script>
+<script src="js/view-mission.js?v=94"></script>
+<script src="js/view-plan.js?v=94"></script>
+<script src="js/view-fence.js?v=94"></script>
+<script src="js/tune-sim.js?v=94"></script>
+<script src="js/view-tuning.js?v=94"></script>
+<script src="js/view-tests.js?v=94"></script>
+<script src="js/view-courses.js?v=94"></script>
+<script src="js/view-energy.js?v=94"></script>
+<script src="js/view-control.js?v=94"></script>
+<script src="js/view-replay.js?v=94"></script>
+<script src="js/view-status.js?v=94"></script>
+<script src="js/app.js?v=94"></script>
 </body>
 </html>

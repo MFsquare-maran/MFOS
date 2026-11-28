@@ -63,8 +63,19 @@
   /* ---------- Aufzeichnung steuern ---------- */
   const driving = () => s.mode === 'AUTO' || s.mode === 'RTH';
 
+  /* Geplanter Weg (mit Umwegen im Fahrgebiet) zum Vergleich im Replay: hoechstens 800 Punkte */
+  function snapshotPlan() {
+    try {
+      const r = M.resolveWps(s.mission.wps, s.home), pts = [];
+      M.plan.legs(r, s.home, null).forEach(l => l.pts.forEach(p => { const q = { lat: r6(p.lat), lon: r6(p.lon) }, last = pts[pts.length - 1]; if (!last || last.lat !== q.lat || last.lon !== q.lon) pts.push(q); }));
+      if (s.params.loop && r.length > 2) pts.push({ lat: r6(r[0].lat), lon: r6(r[0].lon) });
+      if (pts.length < 2) return null;
+      const step = Math.ceil(pts.length / 800); return step > 1 ? pts.filter((_, i) => i % step === 0 || i === pts.length - 1) : pts;
+    } catch (e) { return null; }
+  }
+  const r6 = v => Math.round(v * 1e6) / 1e6;
   function start() {
-    rec = { id: uid(), title: s.mission.name || 'Fahrt', courseId: s.mission.courseId || null, start: s.now, samples: [] };
+    rec = { id: uid(), title: s.mission.name || 'Fahrt', courseId: s.mission.courseId || null, start: s.now, samples: [], plan: snapshotPlan() };
     M.log(`Aufzeichnung gestartet: ${rec.title}`);
     M.toast('Aufzeichnung gestartet', 'info');
     M.emit('recording');
@@ -73,7 +84,7 @@
     const done = rec; rec = null;
     if (done.samples.length < MIN_SAMPLES) { M.toast('Fahrt zu kurz – nicht gespeichert', 'warn'); M.emit('recording'); return; }
     const trip = { id: done.id, title: done.title, courseId: done.courseId, start: done.start, end: s.now,
-                   reason: s.endReason || 'Beendet', samples: done.samples, stats: stats(done.samples) };
+                   reason: s.endReason || 'Beendet', samples: done.samples, stats: stats(done.samples), plan: done.plan };
     recorded.unshift(trip);
     recorded = recorded.slice(0, MAX_TRIPS);
     persist();
@@ -130,7 +141,7 @@
         mah: r(mah, 0), wh: r(wh, 2), esc: r(esc, 1), hull: r(hull, 1), p: 1012, thr: r(thr, 0), rud: r(50 + 20 * Math.sin(k / 15), 0),
         pump: 0, light: 3, sats: 12, dbm: -80, mode: 'AUTO', wp: j + 1 });
     }
-    return { id, demo: true, title, courseId: null, start: whenMs, end: whenMs + seconds * 1000, reason: 'Demo', samples: sm, stats: stats(sm) };
+    return { id, demo: true, title, courseId: null, start: whenMs, end: whenMs + seconds * 1000, reason: 'Demo', samples: sm, stats: stats(sm), plan: loop.map(q => ({ lat: r6(q.lat), lon: r6(q.lon) })) };
   }
   (function buildDemo() {
     const H = s.home, off = (a, b) => ({ lat: H.lat + a, lon: H.lon + b }), now = Date.now(), day = 864e5;
