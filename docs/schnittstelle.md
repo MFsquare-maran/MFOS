@@ -1,6 +1,6 @@
 # Schnittstelle Boot ↔ Dashboard
 
-**Status:** Entwurf 0.1. Das Dashboard (`dashboard/`) setzt diese Schnittstelle bereits als Simulation um (`dashboard/js/state.js`). Die Firmware (`firmware/`) setzt davon noch nichts um, siehe `firmware/README.md`.
+**Status:** Entwurf 0.2 (28.11.2026; neu seit 0.1: Abschnitt 6a Tuning, 6b Fahrgebiet mit Sperrflächen, 6c Planer, Checkliste 8a, Befehle `setFence`, `setActive`, `skip`, `setMission` mit Abschnittswerten und in Stücken, Parameter `loopCount` und `reserve`). Das Dashboard (`dashboard/`) setzt diese Schnittstelle bereits als Simulation um (`dashboard/js/state.js`). Die Firmware (`firmware/`) setzt davon noch nichts um, siehe `firmware/README.md`.
 
 Dieses Dokument ist die **einzige Quelle der Wahrheit** für alles, was zwischen Boot und Dashboard fliesst. Wer eine Seite ändert, ändert hier den Vertrag und danach beide Seiten.
 

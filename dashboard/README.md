@@ -106,14 +106,20 @@ dashboard/
 ├── index.html           Gerüst aller Ansichten
 ├── css/style.css        Design (dunkel und hell, auch für das Handy)
 ├── img/logo.svg         Logo, auch als Favicon
+├── assets/              3D-Modelle (boat.glb, buoy.glb), siehe tools/optimize-model
+├── vendor/three/        three.js, OrbitControls, GLTFLoader (lokal, nur beim ersten Öffnen von Live geladen)
 └── js/
     ├── state.js         Simulation, Geo-Helfer, Alarme, Befehle, Parameter-Definitionen
+    ├── fence.js         Fahrgebiet und Sperrflächen: gültig, im Gebiet, kürzester Weg
+    ├── plan.js          Rechenkern des Planers: Schätzung, Muster, Vorlagen, Werkzeuge (kein DOM)
     ├── ui.js            Icons, Navigation, Leiste oben, Alarm-Leiste, Bestätigungsdialog, Einheiten
     ├── map.js           Leaflet-Karten (Dunkel, Hell, Satellit) und Marker
     ├── courses.js       Kursbibliothek: Speicher, Kennzahlen, Import und Export
     ├── recorder.js      Fahrten aufzeichnen, Kennzahlen, Export (CSV, GPX, JSON)
     ├── view-live.js     Ansicht Live
-    ├── view-mission.js  Ansicht Mission (Planer, Home)
+    ├── view-mission.js  Ansicht Mission: Liste, Karte, Verlauf, Senden, Ablauf
+    ├── view-plan.js     Mission: Vorlagen, Suchgebiet mit Muster, Vorschau
+    ├── view-fence.js    Mission: Fahrgebiet und Sperrflächen zeichnen
     ├── view-courses.js  Ansicht Kurse
     ├── view-energy.js   Ansicht Telemetrie (Graphen)
     ├── view-control.js  Ansicht Einstellungen (Verbindung, Parameter, Zähler)
@@ -128,13 +134,15 @@ dashboard/
     └── app.js           Start
 ```
 
-Bibliotheken kommen von einem CDN: Leaflet 1.9.4, Chart.js 4.4.1 mit Zoom-Plugin 2.0.1 und Hammer.js 2.0.8.
+Bibliotheken kommen von einem CDN: Leaflet 1.9.4, Chart.js 4.4.1 mit Zoom-Plugin 2.0.1 und Hammer.js 2.0.8. three.js liegt lokal in `vendor/three/`.
+
+**Nach jeder Änderung an JS oder CSS** in `index.html` alle `?v=N` an den Skripten erhöhen, sonst zeigt der Browser alten Code. Wie 3D-Szene, Karte und Planer gebaut sind: `../docs/dashboard-3d-und-planer.md`.
 
 ## Hinweise zum Mockup
 
 - Karte und Position (Greifensee) und die Beispiel-Wegpunkte sind Platzhalter.
-- Kartenkacheln von Esri (Dunkel, Hell, Satellit). OpenStreetMap geht nicht: Der Server sperrt Apps, die seine Tile-Regeln nicht erfüllen (Fehler 403).
-- Im Browser gespeichert (`localStorage`): Kurse, aufgezeichnete Fahrten (letzte 15), Hell/Dunkel, Einheit km/h oder m/s.
+- Kartenkacheln: 3D-Szene von swisstopo (Luftbild, farbig, grau) mit Höhenkacheln von AWS (Terrarium); die Leaflet-Karten (Planer, Replay) von Esri (Dunkel, Hell, Satellit). OpenStreetMap geht nicht: Der Server sperrt Apps, die seine Tile-Regeln nicht erfüllen (Fehler 403).
+- Im Browser gespeichert (`localStorage`): Kurse (mit Home), aufgezeichnete Fahrten (letzte 15, mit Plan), Hell/Dunkel, Einheit km/h oder m/s, Datenquelle, Kartentyp der 3D-Szene, Zustand der Simulation (`mfos-state`: Home, Position, Kurs, Parameter, Pumpe, Licht, Verbindungsart, Fahrgebiet; nicht scharf und Modus), Planer-Entwurf, Fahrgebiet- und Suchgebiet-Entwurf.
 - Die Fahrten «Demo» im Replay und die Startwerte des LTE-Zählers sind erfunden.
 - Der Verlauf der Graphen liegt im Arbeitsspeicher (höchstens 5 Stunden) und ist nach einem Neuladen weg.
 - Demo-Regeln: Ein WLAN-Passwort mit «falsch» oder «wrong» schlägt fehl. Unter Status lassen sich Alarme, WLAN ausser Reichweite und ein Neustart des Boots auslösen.

@@ -25,6 +25,8 @@ Ein **Modellboot mit Elektronik**, das autonom fahren kann: Man gibt ihm Koordin
 | `dashboard/` | Web-Dashboard ohne Build-Schritt (HTML, CSS, JavaScript). Siehe `dashboard/README.md`. |
 | `deploy/` | **Server als Docker-Compose-Stack** (Mosquitto, Web-Server mit Passwortschutz) hinter einem Reverse Proxy, der TLS macht (`mfos.mfsquare.ch`). Für Portainer gedacht. Siehe `deploy/README.md`. |
 | `docs/schnittstelle.md` | **Vertrag zwischen Boot und Dashboard**: was die Firmware senden und empfangen können muss. |
+| `docs/firmware-aufgaben.md` | **Sammelliste für die Firmware**: was sie können muss, mit Status. |
+| `docs/dashboard-3d-und-planer.md` | Technik der 3D-Szene, der Karte und des Missionsplaners im Dashboard. |
 | `docs/stand-und-naechste-schritte.md` | **Übergabe**: Stand, Entscheidungen, was beim Deploy passiert ist, offene Punkte, Weitermachen. |
 | `CLAUDE.md` | Arbeitsanweisungen für Claude Code in diesem Projekt. |
 | `.claude/launch.json` | Startet das Dashboard in der Vorschau von Claude Code. |
@@ -74,9 +76,9 @@ Ausführlich mit Entscheidungen, offenen Punkten und der Reihenfolge fürs Weite
 | Treiber (GPS, IMU, INA226, BMP280, ADS1115, PCA9685, Licht, Pumpe, SBUS, ESC, Servo) | vorhanden, im Selbsttest und in der Hauptfirmware angesprochen |
 | Fahren per Fernsteuerung | Gas und Ruder werden vom Sender durchgereicht, **ohne Failsafe** |
 | Funkverbindung (LTE, WLAN, MQTT) | **fehlt** |
-| Navigation (Wegpunkte abfahren, Return Home) | **fehlt** |
+| Navigation (Wegpunkte abfahren, Return Home, Fahrgebiet, Umwege) | **fehlt** |
 | Scharf schalten, NOT-AUS, Testmodus, Befehls-Verfall | **fehlt** in der Firmware, im Dashboard als Simulation fertig |
-| Dashboard | fertig als Mockup: Live, Mission, Kurse, Telemetrie, Einstellungen, Tuning, Tests, Replay, Status |
+| Dashboard | fertig als Mockup: Live (3D-Szene auf swisstopo-Karte mit Gelände), Mission (Planer mit Abschnitten, Mustern, Fahrgebiet als Pflicht), Kurse, Telemetrie, Einstellungen, Tuning, Tests, Replay, Status |
 | Server: MQTT-Broker (Mosquitto, Rechte pro Boot) und passwortgeschützter Web-Server, TLS durch den Reverse Proxy | in `deploy/`, in Portainer deployt, Fehler anhand der Logs behoben; Start nach dem letzten Fix noch zu bestätigen |
 | Backend (Speicherung, Aufzeichnung, Befehle mit Verfallszeit, Anmeldung) | **fehlt** |
 
