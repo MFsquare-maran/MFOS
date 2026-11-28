@@ -4,7 +4,7 @@
    Mockup: gespeichert wird im Browser (localStorage). Spaeter ersetzt
    durch Server-Speicher (z. B. ThingsBoard-Attribute / eigene Entity).
 
-   Kurs = { id, name, created, modified, lastSent, wps: [ {lat,lon} | {home:true} ] }
+   Kurs = { id, name, created, modified, lastSent, home?: {lat,lon}, wps: [ {lat,lon} | {home:true} ] }
    =================================================================== */
 (function () {
   'use strict';
@@ -41,7 +41,7 @@
     const speed = Math.max(M.speedLimit().kmh / 3.6, 0.3);   // m/s (Reisegeschwindigkeit bzw. Gas-Grenze)
     return {
       count: wps.length, length, duration: length / speed, speed,
-      maxHome, outOfFence: maxHome > s.params.geofence,
+      maxHome,
       hasHome: wps.some(w => w.home),
       startsAtHome: !!(wps[0] && wps[0].home), endsAtHome: !!(wps.length > 1 && wps[wps.length - 1].home)
     };
@@ -51,19 +51,21 @@
   M.courses = {
     all: () => list.slice().sort((a, b) => b.modified - a.modified),
     get: id => list.find(c => c.id === id) || null,
-    add(name, wps) {
+    add(name, wps, home) {
       const now = Date.now();
       const c = { id: uid(), name, created: now, modified: now, lastSent: null, wps: M.clone(wps) };
+      if (home) c.home = { lat: home.lat, lon: home.lon };
       list.push(c); persist(); M.emit('courses'); return c;
     },
     update(id, patch) {
       const c = this.get(id); if (!c) return null;
       Object.assign(c, patch, { modified: Date.now() });
       if (patch.wps) c.wps = M.clone(patch.wps);
+      if (patch.home) c.home = { lat: patch.home.lat, lon: patch.home.lon };
       persist(); M.emit('courses'); return c;
     },
     remove(id) { list = list.filter(c => c.id !== id); persist(); M.emit('courses'); },
-    duplicate(id) { const c = this.get(id); return c ? this.add(c.name + ' (Kopie)', c.wps) : null; },
+    duplicate(id) { const c = this.get(id); return c ? this.add(c.name + ' (Kopie)', c.wps, c.home) : null; },
     markSent(id) { const c = this.get(id); if (c) { c.lastSent = Date.now(); persist(); M.emit('courses'); } }
   };
 

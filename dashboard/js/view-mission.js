@@ -5,15 +5,19 @@
 (function () {
   'use strict';
   const M = window.MFOS, s = M.state, $ = M.$;
-  let map, line, boat, homeMk, markers = [], rg;
+  let map, line, homeMk, markers = [], rg;
   let draft = M.clone(s.mission.wps);
   let loaded = s.mission.courseId ? { id: s.mission.courseId, name: s.mission.name } : null;   // Kurs, aus dem der Entwurf stammt
   let pendingFit = false;
+  const PKEY = 'mfos-planner';
+  try { const k = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (k && Array.isArray(k.draft)) { draft = k.draft; loaded = k.loaded || null; } } catch (e) { /* ignore */ }
+  const keepPlanner = () => { try { localStorage.setItem(PKEY, JSON.stringify({ draft, loaded, name: $('#mName') ? $('#mName').value : '', home: homeDraft })); } catch (e) { /* ignore */ } };
 
   const dirty = () => JSON.stringify(draft) !== JSON.stringify(s.mission.wps);
 
   /* ---------- Home-Position ---------- */
   let homeDraft = { ...s.home }, picking = false;
+  try { const k = JSON.parse(localStorage.getItem('mfos-planner') || 'null'); if (k && k.home && isFinite(k.home.lat)) homeDraft = k.home; } catch (e) { /* ignore */ }
   const homeDirty = () => homeDraft.lat !== s.home.lat || homeDraft.lon !== s.home.lon;
   function renderHome() {
     ['hLat', 'hLon'].forEach(id => {
@@ -32,11 +36,12 @@
   }
   function setHomeDraft(lat, lon) {
     if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return M.toast('Ungültige Koordinaten', 'warn');
-    homeDraft = { lat, lon }; picking = false; renderHome(); render();
+    homeDraft = { lat, lon }; picking = false; renderHome(); render(); M.emit('draft');
   }
 
   // Entwurf mit aufgeloesten Home-Wegpunkten (Vorschau nutzt den Home-Entwurf)
   const resolved = () => M.resolveWps(draft, homeDraft);
+  M.missionMap = () => map; M.missionWps = resolved; M.missionHome = () => homeDraft; M.on('mission', () => M.emit('draft'));
   function pathDist() {
     const r = resolved();
     let d = 0;
@@ -46,6 +51,7 @@
   }
 
   function render() {
+    keepPlanner();
     // Liste
     const list = $('#wpList');
     if (!draft.length) list.innerHTML = '<li class="empty">Noch keine Wegpunkte – Karte anklicken</li>';
@@ -99,8 +105,8 @@
     line = L.polyline([], { color: '#ffb74d', weight: 3, dashArray: '8 6' }).addTo(map);
     homeMk = L.marker([homeDraft.lat, homeDraft.lon], { icon: M.mapIcons.home(), draggable: true, zIndexOffset: 500 }).addTo(map);
     homeMk.on('dragend', () => { const p = homeMk.getLatLng(); setHomeDraft(p.lat, p.lng); });
-    boat = L.marker([s.pos.lat, s.pos.lon], { icon: M.mapIcons.boat(), interactive: false, opacity: .8 }).addTo(map);
     map.on('click', e => {
+      if (M.missionPick) return M.missionPick(e.latlng);
       if (picking) return setHomeDraft(e.latlng.lat, e.latlng.lng);
       draft.push({ lat: e.latlng.lat, lon: e.latlng.lng }); render();
     });
@@ -153,8 +159,8 @@
     const name = $('#mName').value.trim();
     if (!name) { $('#mName').focus(); return M.toast('Bitte einen Kursnamen eingeben', 'warn'); }
     const c = loaded && M.courses.get(loaded.id);
-    if (c && c.name === name) { M.courses.update(c.id, { wps: draft }); M.toast(`Kurs «${name}» aktualisiert`, 'ok'); }
-    else { const n = M.courses.add(name, draft); loaded = { id: n.id, name: n.name }; M.toast(`Kurs «${name}» gespeichert`, 'ok'); }
+    if (c && c.name === name) { M.courses.update(c.id, { wps: draft, home: homeDraft }); M.toast(`Kurs «${name}» aktualisiert`, 'ok'); }
+    else { const n = M.courses.add(name, draft, homeDraft); loaded = { id: n.id, name: n.name }; M.toast(`Kurs «${name}» gespeichert`, 'ok'); }
   });
 
   /* Von der Kurs-Ansicht aus nutzbar: Kurs in den Planer laden (null = leerer neuer Kurs) */
@@ -162,6 +168,7 @@
     load(c) {
       draft = c ? M.clone(c.wps) : [];
       loaded = c ? { id: c.id, name: c.name } : null;
+      if (c && c.home) { homeDraft = { lat: c.home.lat, lon: c.home.lon }; picking = false; renderHome(); }      // Home gehoert zum Kurs
       $('#mName').value = c ? c.name : '';
       pendingFit = !!c; render();
     }
@@ -181,7 +188,6 @@
   });
   M.on('params', () => { renderParams(); render(); });
   M.on('units', renderParams);
-  M.on('tick', () => { if (map && M.currentView === 'mission') boat.setLatLng([s.pos.lat, s.pos.lon]); });
   M.on('view', id => {
     if (id !== 'mission') return;
     if (!map) initMap();

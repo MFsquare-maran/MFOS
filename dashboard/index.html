@@ -6,7 +6,7 @@
 <title>MFOS Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=84">
 </head>
 <body>
 <div class="app">
@@ -58,6 +58,7 @@
     <header class="topbar">
       <div class="tb-title"><strong>MFOS-1</strong><small>Modellboot</small></div>
       <div class="tb-items">
+        <div class="pill sim" id="tbSim" title="Die Werte sind simuliert"><span>Simulation</span></div>
         <div class="pill" id="tbConn"><i class="dot"></i><span>–</span></div>
         <div class="pill rec" id="tbRec" title="Fahrt wird aufgezeichnet" hidden><i class="dot"></i><span>REC</span></div>
         <div class="pill" id="tbArm" title="Scharf = Antrieb für Mission und Return Home freigegeben"><i data-icon="lock"></i><span>–</span></div>
@@ -72,16 +73,6 @@
           </svg><span>–</span></div>
         <div class="pill" id="tbEsc" title="Temperatur ESC (Fahrtregler)"><span class="lbl">ESC</span><span>–</span></div>
         <div class="pill" id="tbLeak" title="Leck-Sensor"><span class="lbl">Leck</span><span>–</span></div>
-        <div class="tb-secbox" id="tbSec">
-          <div class="pill" id="tbData" title="LTE-Datenverbrauch seit dem letzten Reset (Schätzung)"><span class="lbl">LTE-Daten</span><span>–</span></div>
-          <div class="pill" id="tbCur" title="Strom und Leistung (alles zusammen)"><span class="lbl">Strom</span><span>–</span></div>
-          <div class="pill" id="tbUsed" title="Seit dem letzten Zurücksetzen verbrauchte Energie"><span class="lbl">Verbraucht</span><span>–</span></div>
-          <div class="pill" id="tbRem" title="Restlaufzeit bei aktuellem Strom"><span class="lbl">Rest</span><span>–</span></div>
-          <div class="pill" id="tbHull" title="Temperatur Innenraum"><span class="lbl">Innen</span><span>–</span></div>
-          <div class="pill" id="tbPump" title="Kühlpumpe: Modus und Drehzahl"><span class="lbl">Pumpe</span><span>–</span></div>
-          <div class="pill" id="tbLight" title="Lichtmodus"><span class="lbl">Licht</span><span>–</span></div>
-        </div>
-        <button class="pill unit-btn" id="tbMore" title="Weitere Werte ein- oder ausblenden" aria-expanded="false">Mehr ▾</button>
         <button class="pill unit-btn" id="unitBtn" title="Geschwindigkeit: km/h oder m/s">km/h</button>
         <button class="icon-btn" id="themeBtn" title="Hell/Dunkel umschalten"><i data-icon="theme"></i></button>
       </div>
@@ -94,13 +85,38 @@
       <!-- ================= LIVE ================= -->
       <section id="view-live" class="view active">
         <div class="live-grid">
-          <div class="card map-card">
-            <div class="map-wrap"><div id="liveMap" class="map"></div></div>
+          <div class="card map-card mode-boat">
+            <div class="map-wrap">
+              <div id="liveMap" class="map"></div>
+              <div class="boat3d" id="boat3d">
+                <canvas id="boatCanvas"></canvas>
+                <div class="boat-under" id="boatUnder"></div>
+                <div class="boat-wp" id="boatWp"></div>
+                <div class="boat-labels" id="boatLabels"></div>
+                <div class="boat-info">
+                  <div><span>Fahrzeit / Strecke</span><b id="lvTrip">–</b></div>
+                  <div><span>Position</span><b id="lvPos" class="mono">–</b></div>
+                  <div hidden><span>GPS</span><b id="lvGps">–</b></div>
+                  <div hidden><span>LTE</span><b id="lvLte">–</b></div>
+                  <div hidden><span>Luftdruck</span><b id="lvPress">–</b></div>
+                </div>
+                <p class="boat-msg" id="boatMsg" hidden></p>
+              </div>
+            </div>
             <div class="map-tools">
-              <label class="chk"><input type="checkbox" id="followChk" checked> Boot folgen</label>
-              <label class="chk"><input type="checkbox" id="trackChk" checked> Spur</label>
-              <label class="chk"><input type="checkbox" id="fenceChk" checked> Geofence</label>
-              <label class="chk"><input type="checkbox" id="radiusChk" checked> Ankunftsradius</label>
+              <span class="tools-map" hidden>
+                <label class="chk"><input type="checkbox" id="followChk" checked> Boot folgen</label>
+                <label class="chk"><input type="checkbox" id="trackChk" checked> Spur</label>
+                <label class="chk"><input type="checkbox" id="radiusChk" checked> Ankunftsradius</label>
+              </span>
+              <span class="tools-boat" id="boatTools">
+                <button data-v="chase" title="Hinter dem Boot, Blick auf Pfad und Bojen">3D</button><button data-v="top" title="Von oben, Norden oben">Oben</button><button data-v="overview" title="Ganze Strecke mit allen Bojen">Alles</button><button data-v="boat" title="Das Boot aus der Nähe">Boot</button><button data-v="under" title="Unter Wasser, von unten ans Boot">Unten</button>
+                <label class="chk tg" title="Rumpf und Deck durchsichtig"><input type="checkbox" id="boatXray"> Innen</label>
+                <label class="chk tg"><input type="checkbox" id="boatLbl"> Werte</label>
+                <label class="chk tg"><input type="checkbox" id="boatCmp" checked> Kompass</label>
+                <select id="boatMapKind" class="tg-sel" title="Kartentyp" aria-label="Kartentyp"><option value="sat">Satellit</option><option value="light">Karte farbig</option><option value="dark">Karte grau</option></select>
+                <button data-v="full" title="Vollbild">⤢</button>
+              </span>
               <span class="grow"></span>
               <span class="muted small" id="mapTarget">–</span>
             </div>
@@ -128,25 +144,10 @@
             <div class="card side-card">
               <div class="tabs" role="tablist" id="liveTabs">
                 <button class="tab active" role="tab" data-tab="ov">Übersicht</button>
-                <button class="tab" role="tab" data-tab="det">Details</button>
                 <button class="tab" role="tab" data-tab="set">Einstellungen</button>
               </div>
 
               <div class="tab-pane ov active" data-pane="ov">
-                <div class="ov-main">
-                  <div class="stat-row">
-                    <div class="stat big"><label>Geschwindigkeit</label><b id="lvSpeed">–</b><small id="lvSpeedUnit">km/h</small></div>
-                    <div class="stat big"><label>Kurs</label><b id="lvHeading">–</b><small>°</small></div>
-                  </div>
-                  <div class="kv">
-                    <div><span>Modus</span><b id="lvMode">–</b></div>
-                    <div><span>Mission</span><b id="lvMission">–</b></div>
-                    <div><span>Nächster Wegpunkt</span><b id="lvWp">–</b></div>
-                    <div><span>Distanz / Ankunft</span><b id="lvEta">–</b></div>
-                    <div><span>Soll-Kurs / Abweichung</span><b id="lvBrg">–</b></div>
-                    <div><span>Entfernung zu Home</span><b id="lvHome">–</b></div>
-                  </div>
-                </div>
                 <div class="ov-side">
                   <div class="inst">
                     <svg id="compass" viewBox="0 0 120 120" aria-label="Kompass"></svg>
@@ -161,17 +162,22 @@
                   <div class="bar-row"><label>Ruder</label>
                     <div class="bar center"><i id="barRud"></i><u></u></div><b id="lvRud">–</b></div>
                 </div>
-              </div>
-
-              <div class="tab-pane" data-pane="det">
-                <div class="kv">
-                  <div><span>Fahrzeit / Strecke (Aufnahme)</span><b id="lvTrip">–</b></div>
-                  <div><span>Position</span><b id="lvPos" class="mono">–</b></div>
-                  <div><span>GPS</span><b id="lvGps">–</b></div>
-                  <div><span>LTE</span><b id="lvLte">–</b></div>
-                  <div><span>Luftdruck</span><b id="lvPress">–</b></div>
+                <div class="ov-main">
+                  <div class="stat-row">
+                    <div class="stat big"><label>Geschwindigkeit</label><b id="lvSpeed">–</b><small id="lvSpeedUnit">km/h</small></div>
+                    <div class="stat big"><label>Kurs</label><b id="lvHeading">–</b><small>°</small></div>
+                  </div>
+                  <div class="kv">
+                    <div><span>Modus</span><b id="lvMode">–</b></div>
+                    <div><span>Mission</span><b id="lvMission">–</b></div>
+                    <div><span>Nächster Wegpunkt</span><b id="lvWp">–</b></div>
+                    <div><span>Distanz / Ankunft</span><b id="lvEta">–</b></div>
+                    <div><span>Soll-Kurs / Abweichung</span><b id="lvBrg">–</b></div>
+                    <div><span>Entfernung zu Home</span><b id="lvHome">–</b></div>
+                  </div>
                 </div>
-              </div>
+                <div class="ov-data" id="ovData" aria-label="Alle Werte"></div>
+</div>
 
               <div class="tab-pane" id="liveCtl" data-pane="set">
                 <div class="card-head">
@@ -252,7 +258,23 @@
                 <button class="btn" id="hBoat">Boot-Position</button>
                 <button class="btn primary" id="hSend"><i data-icon="upload"></i> An Boot senden</button>
               </div>
-              <p class="muted small">Ziel von «Return Home» und Mittelpunkt des Geofence. Der Marker «H» lässt sich auch ziehen.</p>
+              <p class="muted small">Ziel von «Return Home». Der Marker «H» lässt sich auch ziehen.</p>
+            </div>
+            <div class="card" id="fenceCard">
+              <div class="card-head">
+                <h3>Fahrgebiet (Pflicht)</h3>
+                <span class="tag" id="fcState">–</span>
+              </div>
+              <p class="muted small">Zeichne das Netz, in dem sich das Boot bewegen darf (zum Beispiel der Teil des Sees mit Abstand zum Ufer). Ohne Fahrgebiet lässt sich das Boot nicht scharf schalten. Beim Return Home fährt es nur innerhalb dieser Fläche.</p>
+              <div class="btn-row">
+                <button class="btn" id="fcDraw">Punkte setzen</button>
+                <button class="btn" id="fcUndo">Letzten Punkt weg</button>
+                <button class="btn ghost" id="fcClear">Entwurf leeren</button>
+              </div>
+              <p class="notice" id="fcMsg" hidden></p>
+              <ul class="lk-issues small" id="fcIssues"></ul>
+              <div class="btn-row"><button class="btn primary" id="fcSend" disabled><i data-icon="upload"></i> Fahrgebiet an Boot senden</button></div>
+              <p class="muted small">Punkt ziehen = verschieben · Doppelklick auf einen Punkt = löschen · kleiner Punkt auf der Linie = neuen Punkt einfügen. Höchstens 100 Punkte.</p>
             </div>
             <div class="card">
               <h3>Missions-Parameter</h3>
@@ -316,6 +338,32 @@
       <!-- ================= EINSTELLUNGEN ================= -->
       <section id="view-control" class="view">
         <div class="control-grid">
+          <div class="card wide" id="srcCard">
+            <div class="card-head">
+              <h3>Datenquelle</h3>
+              <span class="tag" id="srcTag">Simulation</span>
+            </div>
+            <div class="chips" id="srcMode">
+              <button class="chip" data-src="sim" title="Alle Werte kommen aus der eingebauten Simulation">Simulation</button>
+              <button class="chip" data-src="real" title="Echte Telemetrie vom Boot (Backend noch nicht vorhanden)">Echte Daten</button>
+            </div>
+            <p class="muted small" id="srcHint"></p>
+            <div id="srcSim">
+              <div class="lc-label">Standort des simulierten Boots (nur zum Testen)</div>
+              <div class="form src-form">
+                <div class="field"><label for="sLat">Breite</label><div class="inwrap"><input type="number" id="sLat" step="0.00001" min="-90" max="90"><span class="unit">°</span></div></div>
+                <div class="field"><label for="sLon">Länge</label><div class="inwrap"><input type="number" id="sLon" step="0.00001" min="-180" max="180"><span class="unit">°</span></div></div>
+                <div class="field"><label for="sHdg">Kurs (leer = lassen)</label><div class="inwrap"><input type="number" id="sHdg" step="1" min="0" max="359"><span class="unit">°</span></div></div>
+              </div>
+              <div class="src-row">
+                <button class="btn primary" id="sSet">Boot hierhin setzen</button>
+                <button class="btn" id="sHome">Auf Home</button>
+                <select id="sWp" aria-label="Wegpunkt"></select><button class="btn" id="sWpGo">30 m vor den Wegpunkt</button>
+                <button class="btn ghost" id="sCur">Aktuellen Standort eintragen</button>
+              </div>
+              <p class="muted small">Das Boot springt sofort dorthin und fährt von dort weiter (Mission, Kurs und Tempo bleiben). In das Feld «Breite» lässt sich auch «47.35, 8.68» einfügen.</p>
+            </div>
+          </div>
           <div class="card wide" id="netCard">
             <div class="card-head">
               <h3>Verbindung</h3>
@@ -544,22 +592,26 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
-<script src="js/tune-defs.js"></script>
-<script src="js/state.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/courses.js"></script>
-<script src="js/recorder.js"></script>
-<script src="js/map.js"></script>
-<script src="js/view-live.js"></script>
-<script src="js/view-mission.js"></script>
-<script src="js/tune-sim.js"></script>
-<script src="js/view-tuning.js"></script>
-<script src="js/view-tests.js"></script>
-<script src="js/view-courses.js"></script>
-<script src="js/view-energy.js"></script>
-<script src="js/view-control.js"></script>
-<script src="js/view-replay.js"></script>
-<script src="js/view-status.js"></script>
-<script src="js/app.js"></script>
+<script src="js/tune-defs.js?v=84"></script>
+<script src="js/state.js?v=84"></script>
+<script src="js/fence.js?v=84"></script>
+<script src="js/ui.js?v=84"></script>
+<script src="js/courses.js?v=84"></script>
+<script src="js/recorder.js?v=84"></script>
+<script src="js/map.js?v=84"></script>
+<script src="js/view-live.js?v=84"></script>
+<script src="js/view-details.js?v=84"></script>
+<script src="js/view-boat.js?v=84"></script>
+<script src="js/view-mission.js?v=84"></script>
+<script src="js/view-fence.js?v=84"></script>
+<script src="js/tune-sim.js?v=84"></script>
+<script src="js/view-tuning.js?v=84"></script>
+<script src="js/view-tests.js?v=84"></script>
+<script src="js/view-courses.js?v=84"></script>
+<script src="js/view-energy.js?v=84"></script>
+<script src="js/view-control.js?v=84"></script>
+<script src="js/view-replay.js?v=84"></script>
+<script src="js/view-status.js?v=84"></script>
+<script src="js/app.js?v=84"></script>
 </body>
 </html>

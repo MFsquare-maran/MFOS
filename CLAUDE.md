@@ -13,10 +13,11 @@ deploy/                   Server als Docker-Compose-Stack für Portainer (siehe 
   docker-compose.yml      mosquitto (MQTT, Klartext), web (Caddy, Passwortschutz, Dashboard), hinter einem Reverse Proxy
   .env.example            Vorlage der Einstellungen; echte Werte nur in Portainer oder in .env (nie in Git)
 docs/schnittstelle.md     VERTRAG Boot ↔ Dashboard (einzige Quelle der Wahrheit)
+docs/firmware-aufgaben.md  Sammelliste: was die Firmware können muss (mit Status)
 .claude/launch.json       startet das Dashboard in der Vorschau (Name: dashboard, Port 8765)
 ```
 
-Stand: Treiber vorhanden, Dashboard als Mockup fertig, **Firmware kann die Schnittstelle noch nicht** (kein LTE, WLAN, MQTT, scharf/NOT-AUS, Navigation). Siehe `firmware/README.md`. Der Server-Stack in `deploy/` ist in Portainer deployt (Fehler anhand der Logs behoben, der Start nach dem letzten Fix ist noch zu bestätigen), ein Backend dahinter gibt es noch nicht. **Aktueller Stand, Entscheidungen, offene Punkte und die Reihenfolge fürs Weitermachen: `docs/stand-und-naechste-schritte.md`. Zuerst lesen, wenn eine Sitzung beginnt.**
+Stand: Treiber vorhanden, Dashboard als Mockup fertig (Live mit 3D-Szene auf swisstopo-Karte mit Gelände, Fahrgebiet als Pflicht, Rückweg und Umweg im Gebiet), **Firmware kann die Schnittstelle noch nicht** (kein LTE, WLAN, MQTT, scharf/NOT-AUS, Navigation). Siehe `firmware/README.md`. Der Server-Stack in `deploy/` ist in Portainer deployt (Fehler anhand der Logs behoben, der Start nach dem letzten Fix ist noch zu bestätigen), ein Backend dahinter gibt es noch nicht. **Aktueller Stand, Entscheidungen, offene Punkte und die Reihenfolge fürs Weitermachen: `docs/stand-und-naechste-schritte.md`. Zuerst lesen, wenn eine Sitzung beginnt. Was die Firmware können muss: `docs/firmware-aufgaben.md`.**
 
 ## Befehle
 
@@ -48,6 +49,7 @@ Es gibt **keine automatischen Tests**. Dashboard-Änderungen im Browser prüfen 
 ## Dashboard: Konventionen
 
 - **Kein Framework, kein Bundler.** Skripte als IIFE, gemeinsamer Namensraum `window.MFOS` (`M`). Ladereihenfolge steht am Ende von `index.html`: `tune-defs.js`, `state.js`, `ui.js`, `courses.js`, `recorder.js`, `map.js`, `tune-sim.js`, `view-*.js`, `app.js`. Abhängigkeiten nur nach unten, nie auf später geladene Dateien beim Laden (erst zur Laufzeit).
+- **Datenquelle umschaltbar:** Einstellungen → «Datenquelle»: **Simulation** oder **Echte Daten** (`M.source`, `M.actions.setSource`, gespeichert in `localStorage`). Bei «Echte Daten» bleibt das Dashboard offline, solange es kein Backend gibt. In der Simulation lässt sich der **Standort des Boots setzen** (Breite, Länge, optional Kurs, «Auf Home», «30 m vor den Wegpunkt», `M.actions.simSetPos`); das Boot springt dorthin (nur zum Testen). Ein Pill «Simulation» oben zeigt, dass die Werte simuliert sind.
 - **Eine Datenquelle:** `js/state.js` (`MFOS.state`, `MFOS.actions`, `MFOS.on('tick'|…)`). Ansichten lesen den Zustand und senden Befehle über `MFOS.actions`, sie erfinden keine Werte. Für den echten Betrieb wird nur `state.js` ersetzt.
 - **Parameter** definiert allein `MFOS.PARAM_DEFS` (Schlüssel, Einheit, Bereich, Standard). Neues Feld dort ergänzen, die Ansicht Einstellungen zeichnet es selbst. Eingaben immer über `M.readParam` lesen, Felder über `M.paramField` zeichnen (km/h ↔ m/s).
 - **Einheiten intern:** Geschwindigkeit km/h. Anzeige über `M.spd`, `M.fmtSpd`, `M.spdUnit`. Nie km/h fest in Text schreiben.
@@ -56,7 +58,7 @@ Es gibt **keine automatischen Tests**. Dashboard-Änderungen im Browser prüfen 
 - Zeichnen bei jedem `tick` (1 Hz) nur, was sich ändert. Eingabefelder mit Fokus nicht überschreiben, Knöpfe nicht neu erzeugen, solange der Nutzer sie drückt.
 - Karten: Esri-Kacheln (OpenStreetMap-Kacheln sind für diese App gesperrt, 403). Das Boot-Symbol passt sich der Karte an (`.map-dark`, `.map-light`, `.map-sat`).
 - Hell und Dunkel über CSS-Variablen in `css/style.css`. Neue Farben als Variable anlegen.
-- Das Dashboard soll auf Desktop, Tablet **und** Handy funktionieren (Navigation unten ab 760 px). **Die Seite Live füllt das Fenster ohne Scrollen** (Querformat: Karte links, Seitenspalte mit Tabs Übersicht/Details/Einstellungen rechts; Hochformat: Karte oben, Spalte unten; Karte folgt per `ResizeObserver`). Die Top-Leiste klappt weniger wichtige Werte hinter «Mehr» ein (bis 1700 px Breite oder unter 820 px Höhe). Neue Elemente auf Live gehören in einen Tab oder müssen ohne Scrollen passen. Nach Layout-Änderungen mehrere Fenstergrössen prüfen (1920×1080, 1366×768, 1024×768, 768×1024, 375×812, 812×375).
+- Das Dashboard soll auf Desktop, Tablet **und** Handy funktionieren (Navigation unten ab 760 px). **Die Seite Live füllt das Fenster ohne Scrollen** (Querformat: Karte links, Seitenspalte mit Tabs Übersicht/Details/Einstellungen rechts; Hochformat: Karte oben, Spalte unten; Karte folgt per `ResizeObserver`). Die Top-Leiste zeigt nur die wichtigen Werte (Verbindung, Scharf, Modus, LTE, GPS, Akku, ESC, Leck); Strom, Verbraucht, Rest, Innen, Pumpe, Licht und LTE-Daten stehen als Karten in Live → Details (Zeigerskalen sind Annahmen). Neue Elemente auf Live gehören in einen Tab oder müssen ohne Scrollen passen. Die Mitte von Live ist **eine** Ansicht (es gibt keinen Reiter «Karte» mehr, die Karte steckt als Untergrund darin): das **Boot im Wasser in 3D** in einer **festen Welt 1:1** (Meter, Ursprung Home; das Boot fährt und dreht sich darin, weich nachgeführt): Szene nach **Tageszeit** (Himmel, Wasser, Licht und Kartenhelligkeit folgen dem echten Sonnenstand am Home-Punkt, `M.sunPos`) mit Wellen, Bug- und Spurwelle, **alle Wegpunkte als Bojen** an ihrem echten Platz (rot blinkend, die zuletzt erreichte bleibt grau stehen), Pfad, **Ankunftsradius**, dazu ein **Kompassring** 5 cm über dem Wasser und **15 grosse Werte-Karten mit analogen Anzeigen links und rechts** in fester Reihenfolge (`js/view-boat.js`, Daten in `js/view-details.js`). Ferne Marken wachsen mit der Entfernung. **Karte und 3D sind verschmolzen:** Beim Herauszoomen blenden Himmel und Wasser aus und die Leaflet-Karte (liegt unter der Szene, nur Kacheln, gedreht mit der Kamera) blendet ein (`syncMap`, ab etwa 25 m Höhe bis 110 m, als Satellitenbild; Leaflet bleibt auf ganzen Zoomstufen, Feinzoom, Verschiebung und Drehung macht eine CSS-Transformation, darum läuft es flüssig; Kamera bis 150 km weg); Boot, Bojen und Pfad bleiben darüber. Beim Hineinzoomen umgekehrt. Die Karte ist Teil der 3D-Szene: swisstopo-Kacheln (`wmts.geo.admin.ch`, CORS erlaubt; Typ wählbar: Luftbild swissimage, Karte farbig, Karte grau, gemerkt in `mfos-mapkind`) als Gitter mit **Gelände** aus den AWS-Höhenkacheln (Terrarium, `s3.amazonaws.com`, höchstens Stufe 15; Null = Höhe am Home-Punkt, Land unter 0,4 m über dem Seespiegel bleibt flach; die Schweizer Höhendaten swissALTI3D gibt es nur als Mesh/GeoTIFF, nicht als Kacheln, darum nicht eingebaut). Ausserhalb der Schweiz sind die swisstopo-Kacheln leer. Das Wasser wird über 600 m Höhe ausgeblendet liegen als texturierte Vierecke 8 cm **über** dem Wasser, drei Zoomstufen um den Blickpunkt (`updateTiles` in `view-boat.js`, fehlgeschlagene Kacheln werden nach 2,5 s neu geladen). Sie ist immer voll deckend. Die Kacheln sind undurchsichtig und werden vor dem Boot gezeichnet, ohne Tiefe zu schreiben (`renderOrder` z − 30), damit eine grobe Stufe mit anderer Höhe das Boot nie überdeckt. Der Wasserspiegel liegt auf Höhe der Karte (y folgt der Karte unter dem Boot), das Boot steht auf dieser Höhe (Rumpf halb im Boden). Von oben gibt es keine Wassersimulation (der Shader verwirft sie, die Karte ist der Boden); geht die Kamera unter den Spiegel, blendet die Karte aus und man sieht Wasser-Unterseite und Seegrund. Boots-Spur und Bugwelle sind Bänder auf der Karte. Der Himmel ist nicht durchsichtig und wird als Erstes gezeichnet (`renderOrder` −100). Die Karte zeigt dann keine eigenen Linien und Marken, die zeichnet die 3D-Szene. **Darstellung:** Der Knopf oben rechts wechselt Auto (nach Tageszeit, Standard), Hell und Dunkel; das gilt für die ganze Oberfläche und die 3D-Szene (`M.themePref`, `M.setThemePref`). Auf Tablets werden die Karten und die Werte der Seitenspalte kleiner; das Mausrad zoomt kräftig (`zoomSpeed`). Lampen von Boot und Bojen beleuchten Boot **und Wasser**. Die Kamera darf unter Wasser. In der Kartenansicht (herausgezoomt) sieht Live aus wie der Missionsplaner: keine Bojen und Lichter, sondern nummerierte Pins (`.wp-pin.map3d`), gestrichelte Linie und Ankunftskreise mit echtem Radius. Das Boot schaukelt bewusst nur schwach (`SWAY`). Modelle `assets/boat.glb` und `assets/buoy.glb`, three.js lokal in `vendor/three/` (nur beim ersten Öffnen geladen), Teile werden nach ihrem Inventor-Namen gefunden, siehe `tools/optimize-model/README.md`. Nach Layout-Änderungen mehrere Fenstergrössen prüfen (1920×1080, 1366×768, 1024×768, 768×1024, 375×812, 812×375).
 
 ## Firmware: Konventionen
 
@@ -77,7 +79,7 @@ Transport: **MQTT 3.1.1 über TLS, JSON**, Broker Mosquitto (`deploy/`), TLS bee
 | Telemetrie (schnell, Standard 1 s, bis 100 ms) | `t`, `lat`, `lon`, `speed`, `course`, `heading`, `roll`, `pitch`, `bat_v`, `bat_a`, `bat_w`, `bat_mah`, `bat_wh`, `temp_hull`, `temp_esc`, `cmd_throttle`, `cmd_rudder` |
 | Zustand (sofort bei Änderung) | `mode` (`MANUAL`/`SOFT`/`AUTO`/`RTH`/`STOP`/`ESTOP`), `armed`, `test`, `wp_active`, `mission_id`, `mission_name`, `pump_on`, `pump_mode`, `pump_speed`, `light_mode`, `leak`, `fix`, `link` (`lte`/`wifi`/`none`) |
 | Langsam (≥ alle 10 s) | `pressure`, `sats`, `hdop`, `lte_dbm`, `lte_operator`, `lte_tech`, `wifi_ssid`, `wifi_rssi`, `wifi_ip`, `data_lte_mb_today`/`_reset`/`_total`, `uptime_s`, `fw`, `boot_id` |
-| Ereignisse | `boot`, `armed`, `disarmed`, `estop`, `estop_released`, `mission_started`, `mission_done`, `home_reached`, `stopped`, `failsafe`, `geofence_exit`, `test_started`, `test_ended`, `net_switch`, `wifi_result`, `counter_reset` |
+| Ereignisse | `boot`, `armed`, `disarmed`, `estop`, `estop_released`, `mission_started`, `mission_done`, `home_reached`, `stopped`, `failsafe`, `test_started`, `test_ended`, `net_switch`, `wifi_result`, `counter_reset` |
 | Quittung zu jedem Befehl | `{id, ok}` oder `{id, ok:false, error}` innerhalb 2 s |
 | Online-Status | retained, «offline» als Last Will |
 
@@ -86,7 +88,7 @@ Transport: **MQTT 3.1.1 über TLS, JSON**, Broker Mosquitto (`deploy/`), TLS bee
 | Gruppe | Befehle |
 |---|---|
 | Fahren | `arm`, `disarm`, `start`, `manual` (Funke steuert), `soft` + `setSoftSpeed` (Tempo vom Dashboard, Ruder von der Funke), `stop`, `rth`, `estop`, `release` |
-| Konfiguration | `setMission` (Wegpunkte, auch `{home:true}`), `setHome`, `setParams` (`cruiseSpeed`, `maxThrottle`, `arriveRadius`, `loop`, `geofence`, `failsafe`, `linkTimeout`, `pumpOn`, `pumpOff`, `telemetry`, …) |
+| Konfiguration | `setMission` (Wegpunkte, auch `{home:true}`), `setHome`, `setParams` (`cruiseSpeed`, `maxThrottle`, `arriveRadius`, `loop`, `failsafe`, `linkTimeout`, `pumpOn`, `pumpOff`, `telemetry`, …) |
 | Aktoren | `setLight` 0–5, `setPumpMode` `auto`/`on`/`off`, `setPumpSpeed` 10–100 |
 | Zähler | `resetConsumption`, `resetLteData` |
 | Verbindung | `setNetMode` `auto`/`lte`/`wifi`, `setWifi` (ssid, password), `forgetWifi` |
@@ -98,6 +100,8 @@ Befehlsform: `{"id","cmd","args","ts","ttl_ms"}`. Das Dashboard berechnet Akku-P
 **Wer eine Seite der Schnittstelle ändert, ändert zuerst `docs/schnittstelle.md`, dann `dashboard/js/state.js` (Simulation und Schlüssel) und die Kurzfassungen in `CLAUDE.md` und `dashboard/README.md`.**
 
 ## Sicherheitsregeln, nie abschwächen
+
+00. **Ohne Fahrgebiet kein Scharfschalten, kein Start, kein Return Home.** Return Home fährt nur im Fahrgebiet (kürzester Weg, nie die Gerade ans Ufer). Führt auch auf der Mission die Gerade zum nächsten Wegpunkt aus dem Gebiet, fährt das Boot selbständig den kürzesten Weg im Gebiet (Umweg); ohne Weg stoppt es.
 
 0. Vor jedem Scharfschalten im Dashboard erscheint die **Checkliste** (`M.preflight`, `docs/schnittstelle.md` 8a): automatische Prüfungen sperren bei ✕, alle Haken sind Pflicht. Nicht abkürzen. Das Tuning läuft nur im Modus `TUNE`, den es nur auf der Seite Tuning gibt (Verlassen der Seite beendet ihn und entschärft).
 
@@ -121,11 +125,16 @@ Befehlsform: `{"id","cmd","args","ts","ttl_ms"}`. Das Dashboard berechnet Akku-P
 ## Offene Entscheidungen
 
 0. **Login-Bildschirm und Logout-Knopf** fürs Dashboard (heute nur Basic Auth: Browser-Fenster, kein Abmelden). Optionen und Empfehlung (Login im Backend) in `docs/stand-und-naechste-schritte.md`, Abschnitt 4. **Noch nicht entschieden und nicht gebaut.**
+0c. **Fahrgebiet (Pflicht):** im **Dashboard gebaut** (`js/fence.js` Rechnung, `js/view-fence.js` Zeichnen im Missionsplaner, Checkliste, Rückweg im Gebiet beim Return Home, 3D-Linie und -Wand). Vertrag: `docs/schnittstelle.md` 6b (`setFence`). **Offen:** Umsetzung im Boot (`firmware/lib/Geofence/`, ungebaut und ungetestet), Aktion beim Verlassen. Nicht wieder durch einen Kreis ersetzen: der Besitzer will ein selbst gezeichnetes Netz.
 0b. **Seite «Tuning»** (vier Regler: Tempo, Kurs, Gierrate, Bahn, dazu Ruder, Gas, Annäherung, Filter, Strombegrenzung): **als Mockup gebaut** (`js/tune-defs.js` = Werteliste, Grenzen, Standardwerte; `js/tune-sim.js` = Platzhalter-Boot für die Sprungtests; `js/view-tuning.js`). Vertrag: `docs/schnittstelle.md` 6a, Begründung und offene Hardwarefragen: `docs/regler.md`. Die Standardwerte und das Platzhalter-Boot sind **nicht gemessen**. Die Firmware hat bisher keinen Regler.
 1. **Backend** hinter Mosquitto: Speicherung, Fahrten, Kurse, Befehle mit Verfall, Anmeldung mit Zweitfaktor. (ThingsBoard ist entschieden **nicht**.) Bis dahin zeigt das Dashboard nur Simulation und sollte nicht mit echten Daten betrieben werden.
 2. **UART:** ESP32 hat 3 UARTs (USB, GPS, SBUS), das LTE-Modem wäre die vierte. `pins.h` nennt UART1 für das Modem, `RcReceiver` nutzt standardmässig UART1.
 3. **Vollgas-Geschwindigkeit** (Dashboard nimmt 14 km/h bei 100 % Gas an) messen und als Parameter einführen.
-4. Aktion bei Geofence-Verlassen, kritischem Akku, kritischer ESC-Temperatur.
+4. Aktion bei kritischem Akku, kritischer ESC-Temperatur.
 5. Option «Position halten» bei Verbindungsverlust (ESC fährt nur vorwärts): wahrscheinlich streichen.
 6. Datenmenge bei 100 ms Sendeintervall über LTE (rund 400 MB pro Tag).
 7. Anmeldung, mehrere Boote.
+
+## Zustand nach dem Neuladen (Dashboard, Simulation)
+
+`js/state.js` merkt sich alle 2 s in `localStorage` (`mfos-state`): Home, Position, Kurs, Parameter, Pumpe, Licht, Verbindungsart; der Missionsplaner merkt Entwurf und Home (`mfos-planner`). **Nicht** gemerkt werden scharf, Modus und Testmodus: nach dem Laden ist das Boot immer entschärft (Sicherheitsregel 1). Neue Einstellungen, die ein Neuladen überstehen sollen, dort ergänzen. Kurse speichern ihr Home (`course.home`); das Laden eines Kurses im Planer setzt dieses Home.

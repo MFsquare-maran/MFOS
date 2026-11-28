@@ -115,7 +115,7 @@
     if (id !== 'replay') return;
     if (!map) {
       map = M.maps.create('replayMap', { center: s.home, zoom: 16 });
-      boat = L.marker([s.home.lat, s.home.lon], { icon: M.mapIcons.boat() }).addTo(map);
+      boat = L.marker([s.home.lat, s.home.lon], { icon: M.mapIcons.boat(false) }).addTo(map);
       homeMk = L.marker([s.home.lat, s.home.lon], { icon: M.mapIcons.home() }).addTo(map);
       renderList();
       const first = M.trips.all()[0];

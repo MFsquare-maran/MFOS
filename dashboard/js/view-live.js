@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const M = window.MFOS, s = M.state, $ = M.$;
-  let map, boat, trackLine, routeLine, targetLine, fence, wpMarkers = [], homeMarker, radiusGroup;
+  let map, boat, trackLine, routeLine, targetLine, wpMarkers = [], homeMarker, radiusGroup;
   const radiusStyle = () => ({ radius: s.params.arriveRadius, color: '#ffb74d', weight: 1.5, fillColor: '#ffb74d', fillOpacity: .16, interactive: false });
   let follow = true;
 
@@ -23,9 +23,7 @@
       <g id="cmpRing">${ticks}${lab}
         <g id="cmpTarget" style="display:none"><path d="M60 5 L66 17 L54 17 Z" fill="var(--warn)"/></g>
       </g>
-      <g transform="translate(60 60) scale(.62) translate(-12 -30)" stroke-linejoin="round">
-        <path d="M12 1.5C15.8 11 20.3 22 20.8 34C21 42 20.8 50 19.8 56H4.2C3.2 50 3 42 3.2 34C3.7 22 8.2 11 12 1.5Z" fill="var(--accent)" stroke="var(--text)" stroke-width="1.8"/>
-      </g>
+      ${M.boatTop('10 0 40 100', 'x="50.8" y="36" width="18.4" height="46"', 'lamp-host cmp-boat')}
       <path d="M60 0 L65 9 L55 9 Z" fill="var(--text)"/>`;
   }
   function buildHorizon() {
@@ -52,7 +50,6 @@
     routeLine = L.polyline([], { color: '#ffb74d', weight: 2, dashArray: '6 6', opacity: .9 }).addTo(map);
     targetLine = L.polyline([], { color: '#ffb74d', weight: 2 }).addTo(map);
     homeMarker = L.marker([s.home.lat, s.home.lon], { icon: M.mapIcons.home() }).addTo(map);
-    fence = L.circle([s.home.lat, s.home.lon], { radius: s.params.geofence, color: '#ff5c6c', weight: 1.5, dashArray: '4 6', fill: false }).addTo(map);
     radiusGroup = L.layerGroup().addTo(map);
     trackLine.setLatLngs(s.track.map(p => [p.lat, p.lon]));
     map.on('dragstart', () => { follow = false; $('#followChk').checked = false; });
@@ -156,8 +153,7 @@
     M.setBoatHeading(boat, s.heading);
     if ($('#trackChk').checked) trackLine.addLatLng([s.pos.lat, s.pos.lon]);
     targetLine.setLatLngs(t ? [[s.pos.lat, s.pos.lon], [t.lat, t.lon]] : []);
-    fence.setRadius(P.geofence);
-    if (follow && M.currentView === 'live') map.panTo([s.pos.lat, s.pos.lon], { animate: true, duration: 0.9, easeLinearity: 1 });
+    if (follow && M.currentView === 'live' && M.liveMain !== 'boat') map.panTo([s.pos.lat, s.pos.lon], { animate: true, duration: 0.9, easeLinearity: 1 });
   }
 
   /* ---------- Einstellungen (wirken sofort) ---------- */
@@ -218,7 +214,6 @@
     trackLine.setLatLngs(e.target.checked ? s.track.map(p => [p.lat, p.lon]) : []);
   });
   $('#radiusChk').addEventListener('change', e => { if (map) e.target.checked ? radiusGroup.addTo(map) : radiusGroup.remove(); });
-  $('#fenceChk').addEventListener('change', e => { if (map) e.target.checked ? fence.addTo(map) : fence.remove(); });
   $('#btnStart').addEventListener('click', () => M.actions.start());
   /* Seitenspalte: Tabs (Übersicht bleibt ohne Scrollen sichtbar) */
   let liveTab = 'ov'; try { liveTab = localStorage.getItem('mfos-live-tab') || 'ov'; } catch (e) { /* ignore */ }
@@ -228,6 +223,7 @@
     document.querySelectorAll('#liveTabs .tab').forEach(b => { b.classList.toggle('active', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
     document.querySelectorAll('.live-side .tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === t));
     try { localStorage.setItem('mfos-live-tab', t); } catch (e) { /* ignore */ }
+    M.emit('livetab', t);
   }
   $('#liveTabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showLiveTab(b.dataset.tab); });
   showLiveTab(liveTab);
@@ -274,14 +270,15 @@
     if (!map) initMap();
     setTimeout(() => { map.invalidateSize(); update(); }, 30);
   });
+  M.liveMap = () => map;
+  M.on('livemode', m => { if (map) setTimeout(() => map.invalidateSize(), 30); });
   M.on('mission', drawMission);
   M.on('home', () => {
     if (!map) return;
     homeMarker.setLatLng([s.home.lat, s.home.lon]);
-    fence.setLatLng([s.home.lat, s.home.lon]);
     drawMission();
   });
-  M.on('params', () => { if (fence) fence.setRadius(s.params.geofence); drawMission(); });
+  M.on('params', () => { drawMission(); });
   M.on('tick', update);
   M.on('tick', () => { if (map && s.mode) drawActiveOnly(); });
 

@@ -1,13 +1,13 @@
 # Stand und nächste Schritte (Übergabe)
 
-**Stand: 22.11.2026.** Diese Datei fasst zusammen, wo das Projekt steht, was entschieden ist, was noch offen ist und wie man morgen weitermacht. Sie ersetzt keine anderen Dokumente, sie verweist darauf.
+**Stand: 28.11.2026.** Diese Datei fasst zusammen, wo das Projekt steht, was entschieden ist, was noch offen ist und wie man morgen weitermacht. Sie ersetzt keine anderen Dokumente, sie verweist darauf.
 
 ## 1. Überblick
 
 | Teil | Stand | Geprüft? |
 |---|---|---|
 | **Firmware** (`firmware/`) | Treiber für Sensoren, Antrieb, Ruder, Pumpe, Lichter, Fernsteuerung vorhanden. **Die Schnittstelle fehlt komplett** (kein LTE, WLAN, MQTT, scharf/NOT-AUS, Navigation, Failsafe). | Nie gebaut (kein PlatformIO) |
-| **Dashboard** (`dashboard/`) | Als Mockup fertig: Live, Mission, Kurse, Telemetrie, Einstellungen, Tuning, Tests, Replay, Status. Alle Werte sind **simuliert**. | Im Browser durchgeklickt, keine Konsolenfehler |
+| **Dashboard** (`dashboard/`) | Als Mockup fertig (Live mit 3D-Szene auf swisstopo-Karte und Gelände, Fahrgebiet als Pflicht mit Rückweg und Umweg im Gebiet, Zustand bleibt nach dem Neuladen): Live, Mission, Kurse, Telemetrie, Einstellungen, Tuning, Tests, Replay, Status. Alle Werte sind **simuliert**. | Im Browser durchgeklickt, keine Konsolenfehler |
 | **Server-Stack** (`deploy/`) | Mosquitto und passwortgeschützter Web-Server als Docker-Compose-Stack für Portainer, hinter einem Reverse Proxy auf einem anderen Server. In Portainer deployt, Fehler wurden anhand der Logs behoben (siehe 3). | Skripte, YAML, Passwortprüfungen, erzeugte Konfiguration geprüft. **Der Start nach dem letzten Fix ist noch nicht bestätigt.** |
 | **Backend** (Speicherung, Aufzeichnung, Kurse, Befehle mit Verfallszeit, Anmeldung) | **Fehlt.** | – |
 | **Schnittstelle** (`docs/schnittstelle.md`) | Vertrag als Entwurf 0.1. | – |
@@ -91,7 +91,7 @@ Aus dem Log ersichtlich: Die Passwortprüfung greift, der Datenordner wird besch
 2. **MQTT-Verschlüsselung klären (Weg A oder B).** Weg A: Stream im Proxy mit TLS auf 8883 (geht nur, wenn dein Proxy Streams mit Zertifikat kann). Weg B: MQTT über WebSocket (`MQTT_WEBSOCKETS=true`, `wss://mfos.mfsquare.ch/mqtt`, setzt in der Firmware einen MQTT-Client mit WebSocket voraus). **Ohne eines von beiden darf das Boot nicht übers Internet verbinden**, sonst gehen Passwörter im Klartext.
 3. **Login-Bildschirm und Logout** (Abschnitt 4).
 4. **Backend:** Zeitreihen und Fahrten speichern, Kurse, Befehle mit Verfallszeit, Benutzer, Anbindung des Dashboards (WebSocket oder REST). Erst dann sollte das Dashboard mit echten Daten betrieben werden.
-5. **Firmware:**
+5. **Firmware:** Vollständige Arbeitsliste mit Status: `docs/firmware-aufgaben.md`.
    - UART-Konflikt lösen (USB, GPS, SBUS, LTE-Modem brauchen vier, der ESP32 hat drei).
    - Zuerst einen Build prüfen (`pio run -d firmware -e MFOS_Main`).
    - Dann MQTT über TLS mit Zertifikatsprüfung, Uhrzeit vor dem Verbinden, Befehle und Quittungen, scharf/NOT-AUS, Failsafe, Navigation.
@@ -99,7 +99,7 @@ Aus dem Log ersichtlich: Die Passwortprüfung greift, der Datenordner wird besch
 6. **Dashboard:** `js/state.js` durch die echte Datenquelle ersetzen (Anleitung in `dashboard/README.md`). Aufzeichnung auf den Server verlegen.
 7. **Härtung später:** Zweitfaktor oder VPN fürs Dashboard, Bibliotheken selbst ausliefern (statt cdnjs), Zertifikat je Boot (mTLS), mehrere Boote.
 8. **Seite «Tuning» für alle Regler (neu, 28.11.).** Zuerst klären, welche Regler das Boot braucht. Entwurf der Reglerliste (vier Regler eingeplant: Tempo, Kurs, Gierrate, Bahn; Kühlpumpe bleibt Ein/Aus) und die offenen Fragen dazu: `docs/regler.md`. **Erledigt:** Schnittstelle (`docs/schnittstelle.md` 6a) und Seite als Mockup (Sprungtests laufen gegen ein Platzhalter-Boot, im Browser geprüft: Senden mit Quittung, Grenzenprüfung, Abbruch bei NOT-AUS/Entschärfen/Seite verlassen, m/s, Handy). Tuning-Modus `TUNE` mit eigenem Scharfschalten nur auf der Seite; Checkliste vor jedem Scharfschalten (`docs/schnittstelle.md` 8a). **Offen:** die Hardwarefragen in `docs/regler.md` Abschnitt 5 und die Prüfungen/Aufgaben in 5a (Kompass bei Motorstrom, GPS-Rate des M8N auf 5 bis 10 Hz, Gyro-Achse), die echte Firmware (Regler, `setTune`, Tuning-Telemetrie) und das Messen der Kennlinie Gas → Tempo.
-9. **Weitere Punkte der Schnittstelle:** `docs/schnittstelle.md`, Abschnitt 13 (Vollgas-Geschwindigkeit messen, Geofence-Aktion, kritischer Akku, «Position halten» streichen, Datenmenge bei 100 ms).
+9. **Weitere Punkte der Schnittstelle:** `docs/schnittstelle.md`, Abschnitt 13 (Vollgas-Geschwindigkeit messen, kritischer Akku, «Position halten» streichen, Datenmenge bei 100 ms).
 
 ## 6. So geht es morgen weiter
 

@@ -102,7 +102,6 @@ Die Firmware liefert **keine** Alarme, Prozentwerte (Akku), Restlaufzeit, Distan
 | `home_reached` | Return Home abgeschlossen | – |
 | `stopped` | Stopp ausgeführt | – |
 | `failsafe` | Verbindungsverlust-Aktion ausgelöst | `action` |
-| `geofence_exit` | Geofence verlassen | `dist_m` |
 | `test_started`, `test_ended` | Testmodus | `reason` |
 | `net_switch` | Verbindung gewechselt | `link` |
 | `wifi_result` | WLAN-Zugang ausprobiert | `ok`, `error` |
@@ -182,7 +181,6 @@ Parameter gehören dem Boot (Flash) und werden mit `setParams` geändert. Das Bo
 | `maxThrottle` | % | 70 | 20–100 | Boot | harte Gasgrenze; **die stärkere Begrenzung von `cruiseSpeed` und `maxThrottle` gilt** |
 | `arriveRadius` | m | 8 | 2–30 | Boot | Kreis um Wegpunkt oder Home, ab dem er als erreicht gilt |
 | `loop` | bool | true | – | Boot | nach dem letzten Wegpunkt wieder bei 1 beginnen (nur bei mehr als einem Punkt) |
-| `geofence` | m | 600 | 50–3000 | beide | Radius um Home. Das Boot löst bei Verlassen eine Aktion aus (offen, siehe 13), das Dashboard zeigt den Alarm |
 | `failsafe` | Text | `Return Home` | `Stopp`, `Return Home`, `Position halten` | Boot | Aktion bei Verbindungsverlust |
 | `linkTimeout` | s | 10 | 3–120 | Boot | so lange ohne Befehl/Verbindung, bevor `failsafe` greift |
 | `pumpOn` | °C | 40 | 20–90 | Boot | Kühlpumpe ein ab dieser ESC-Temperatur (Modus `auto`) |
@@ -229,6 +227,21 @@ Vorlage und Begründung: `docs/regler.md`. Die Werte heissen `<gruppe>.<name>` u
 - Ereignisse: `tune_started`, `tune_ended` (mit `reason`: `done`, `stopped`, `estop`, `disarmed`, `link`, `timeout`).
 - Die Kennzahlen (Anstiegszeit, Überschwingen, Beruhigungszeit, bleibende Abweichung) rechnet das Dashboard aus dem **gefilterten Messwert `pv`** des aufgezeichneten Laufs (nicht aus wahren Werten, die es am echten Boot nicht gibt). Es warnt, wenn zu wenige GPS-Messpunkte (`gps_fresh`) im Anstieg liegen.
 
+## 6b. Fahrgebiet (Pflicht)
+
+Das **Fahrgebiet** ist ein Polygon, das der Besitzer im Missionsplaner selbst einzeichnet. Das Boot darf sich nur darin bewegen, auch bei Return Home. Es ist **Pflicht**: ohne gesetztes Fahrgebiet lehnt das Boot `arm`, `start` und `rth` ab (`error:"no_fence"`), und das Dashboard sperrt das Scharfschalten (Checkliste 8a).
+
+| Befehl | Argumente | Bedeutung |
+|---|---|---|
+| `setFence` | `{poly: [{lat, lon}, …]}` | setzt das Fahrgebiet (ersetzt das alte) |
+
+Das Boot prüft und lehnt sonst mit `{ok:false, error:"invalid_arg"}` ab: 3 bis 100 Punkte, keine Selbstüberschneidung, Fläche mindestens 100 m², Home liegt im Polygon. Es speichert die Form im Flash (rund 800 Byte) und meldet im Ereignis `boot` das Feld `fence` (`{points}`). Zustand: `fence` (Anzahl Punkte, 0 = keins).
+
+Pflichten des Boots:
+- **Punkt im Polygon** in lokalen Metern um den ersten Punkt, nur mit gültigem GPS-Fix, mit Hysterese von 3 m. Ausserhalb: Ereignis `geofence_exit` (`dist_m` = Abstand zum Rand) und Stopp (Aktion offen, Abschnitt 13).
+- `setMission` lehnt Wegpunkte ausserhalb ab (`error:"outside_fence"`). Das Dashboard prüft vorab auch die **Strecken** zwischen den Wegpunkten.
+- **Return Home** fährt den **kürzesten Weg im Fahrgebiet** (Sichtbarkeitsgraph über die um 6 m nach innen versetzten Ecken, Dijkstra), nie die Gerade, wenn die ans Ufer führt. Gibt es keinen Weg, lehnt es `rth` ab (`error:"no_route"`). **Umweg auf der Mission:** Führt die Gerade zum nächsten Wegpunkt aus dem Fahrgebiet, findet das Boot selbständig den kürzesten Weg im Fahrgebiet zu diesem Punkt (gleiche Wegplanung) und fährt über die Zwischenpunkte; sobald die Gerade wieder frei ist, fährt es direkt weiter. Gibt es keinen Weg, stoppt es die Mission (Ereignis `stopped`, Grund «Kein Weg im Fahrgebiet»). Das Dashboard rechnet denselben Weg vorab und zeigt ihn (3D und Checkliste «Rückweg nach Home»).
+
 ## 7. Licht, Pumpe, Aktoren
 
 - **Lichtmodi** (`setLight`, Kanäle am PCA9685: Rot 0, Grün 1, Weiss 1 = 2, Weiss 2 = 3, beide Weiss am Mast): 0 aus, 1 alles an, 2 Positionslichter (Rot und Grün fest), 3 Positionslichter fest plus weisser Doppelblitz, 4 nur weisser Doppelblitz, 5 alle zusammen blinken (500 ms an, 500 ms aus).
@@ -256,7 +269,7 @@ Modi (`mode`): `MANUAL` (Fernsteuerung, Gas und Ruder vom Sender), `SOFT` (Tempo
 
 Das Dashboard zeigt sie bei jedem «Scharf schalten» (Live und Tuning). Sie ist ein Schritt für den **Menschen**; das Boot kennt sie nicht und darf sich nicht darauf verlassen (Schranken gelten im Boot).
 
-- **Automatisch geprüft** (das Dashboard liest die Telemetrie und den Zustand selbst): Verbindung, Alter der letzten Meldung (> 10 s sperrt), GPS (Fix, Satelliten, HDOP), Leck-Sensor, Akku (`battWarn`/`battCrit`), ESC-Temperatur, Funksignal, Lage (Roll/Pitch > 20° warnt), Innenraum-Temperatur, Testmodus aus. Bei Fahrt zusätzlich: Kurs geladen, Abstand Boot–Home innerhalb `geofence`, alle Wegpunkte innerhalb `geofence`, Akku reicht für die Kurslänge (Rest geteilt durch nötige Zeit, unter 1,0 sperrt, unter 1,5 warnt), Kurs/Home/Einstellungen vom Boot bestätigt. ✕ sperrt das Scharfschalten, ! warnt nur.
+- **Automatisch geprüft** (das Dashboard liest die Telemetrie und den Zustand selbst): Verbindung, Fahrgebiet gesetzt, Boot im Fahrgebiet, Rückweg nach Home möglich (bei Mission zusätzlich Wegpunkte und Strecken im Fahrgebiet), Alter der letzten Meldung (> 10 s sperrt), GPS (Fix, Satelliten, HDOP), Leck-Sensor, Akku (`battWarn`/`battCrit`), ESC-Temperatur, Funksignal, Lage (Roll/Pitch > 20° warnt), Innenraum-Temperatur, Testmodus aus. Bei Fahrt zusätzlich: Kurs geladen, Akku reicht für die Kurslänge (Rest geteilt durch nötige Zeit, unter 1,0 sperrt, unter 1,5 warnt), Kurs/Home/Einstellungen vom Boot bestätigt. ✕ sperrt das Scharfschalten, ! warnt nur.
 - **Von Hand abzuhaken** (alle Pflicht). Fahrt: Wasser und Propeller frei; Rumpf dicht und Akku gesichert; Kurs und Home geprüft. Tuning zusätzlich: Sender an und NOT-AUS in Reichweite, Rückholplan bekannt, mindestens 50 m freie Wasserfläche, Boot während der Tests beobachten (bei Auffälligkeit NOT-AUS).
 - Umgesetzt in `dashboard/js/ui.js` (`M.preflight`, `M.preflightAuto`, `M.preflightChecks`).
 
@@ -268,7 +281,6 @@ Das Dashboard zeigt sie bei jedem «Scharf schalten» (Live und Tuning). Sie ist
 4. **Verbindungsverlust:** Meldet sich der Server länger als `linkTimeout`, löst die Aktion aus `failsafe` aus. Im Testmodus geht dabei sofort alles aus.
 5. **Testmodus:** nur entschärft und in `STOP`. Motor nur mit Totmann (alle 200 ms erneuert, 500 ms Ausfall = Stopp), höchstens 10 s am Stück. Pumpe höchstens 30 s. Der Testmodus endet bei: `testEnd`, Scharf schalten, NOT-AUS, Verbindungsverlust, 5 min ohne Bedienung.
 6. **Grenzen im Boot durchsetzen:** `maxThrottle` und `cruiseSpeed` nie überschreiten, im Testmodus ist bis 100 % erlaubt.
-7. **Geofence:** Verlässt das Boot den Radius um Home, handelt es selbst (offen, was).
 8. **Fernsteuerung (RC):** Ein Zugriff des Senders auf Gas oder Ruder in `AUTO` soll die Kontrolle auf `MANUAL` übergeben (offen). Signalverlust des Senders löst ein definiertes Verhalten aus (heute fehlt es in der Firmware).
 9. **Watchdog** auf dem Hauptloop, sodass ein Hänger den Motor nicht weiterlaufen lässt.
 10. **Passwörter** (WLAN) nur verschlüsselt empfangen, im Flash (NVS) speichern und **nie** zurücksenden oder protokollieren.
@@ -289,7 +301,7 @@ Das muss das Boot **nicht** liefern:
 - **Akku-Prozent:** linear aus `bat_v`, 13,6 V = 0 %, 16,8 V = 100 % (4S-LiPo angenommen, im Code `M.soc`).
 - **Restlaufzeit:** (`battCap` − `bat_mah`) geteilt durch `bat_a`.
 - **Distanz, Ankunftszeit, Abweichung zum Soll-Kurs, Strecke, Dauer.**
-- **Alarme:** Verbindung weg, Leck, Akku, ESC-Temperatur, Innenraum, GPS-Fix, Funksignal, Geofence, NOT-AUS, LTE-Datengrenze. Sie ergeben sich aus der Telemetrie und den Schwellen in den Parametern.
+- **Alarme:** Verbindung weg, Leck, Akku, ESC-Temperatur, Innenraum, GPS-Fix, Funksignal, NOT-AUS, LTE-Datengrenze. Sie ergeben sich aus der Telemetrie und den Schwellen in den Parametern.
 - **Wirksames Tempo** aus `cruiseSpeed` und `maxThrottle` (14 km/h bei 100 % Gas angenommen, siehe 13).
 
 ## 12. Aufzeichnung (Fahrten)
@@ -301,9 +313,10 @@ Das muss das Boot **nicht** liefern:
 
 ## 13. Offene Punkte
 
+0. **Fahrgebiet:** Vertrag steht in 6b, das Dashboard setzt es um (Zeichnen im Missionsplaner, Pflicht-Checkliste, Rückweg im Gebiet). Offen: Umsetzung im Boot (`firmware/lib/Geofence/`, ungebaut und ungetestet, enthält noch keine Wegplanung), Aktion beim Verlassen (Punkt 3).
+
 1. **Backend:** Der Broker steht (Mosquitto, `deploy/`). Offen ist das Backend dahinter: Speicherung der Zeitreihen, Fahrten und Kurse auf dem Server, Befehle mit Verfallszeit, Benutzer und Anmeldung für das Dashboard, Anbindung des Dashboards (WebSocket oder REST).
 2. **Vollgas-Geschwindigkeit:** Das Dashboard nimmt 14 km/h bei 100 % Gas an (für «wirksames Tempo»). Der echte Wert ist zu messen und sollte ein Parameter werden (`topSpeed`).
-3. **Geofence-Aktion:** Was tut das Boot beim Verlassen: stoppen, Return Home oder nur warnen?
 4. **Aktion bei kritischem Akku oder ESC:** `battCrit`, `escCrit`.
 5. **«Position halten»:** Dein ESC fährt nur vorwärts; ein echtes Halten ist damit grob (Pulsen um den Punkt). Vorschlag: Option streichen.
 6. **Datenmenge bei 100 ms:** rund 4,6 kB/s je 460-Byte-Nachricht, also etwa 400 MB pro Tag über LTE. Dafür Bündeln mehrerer Messwerte oder ein kompaktes Format prüfen.

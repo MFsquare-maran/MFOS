@@ -22,6 +22,7 @@ firmware/
 ├── lib/                  Treiber, je eine Klasse pro Ordner
 │   ├── ADS1115/          NTC (ESC-Temperatur) + Leck-Sensor
 │   ├── Actuators/        ESC und Ruder-Servo per LEDC-PWM (50 Hz, 1000–2000 µs)
+│   ├── Geofence/         Fahrgebiet als Polygon (Pflicht), reine Rechnung (**ungebaut, ungetestet**, noch ohne Wegplanung)
 │   ├── GPS/              u-blox M8N über TinyGPS++
 │   ├── LSM9DS1Sensor/    IMU: Roll, Pitch, Kompass (Hard-Iron-Offsets fest im Code)
 │   ├── Lights/           Lichtmodi 0–5 über den PCA9685
@@ -53,7 +54,7 @@ Bibliotheken von aussen: Adafruit PWM Servo Driver, BMP280, ADS1X15, Unified Sen
 | Telemetrie, Befehle, Quittungen, Ereignisse (Nachrichtenformat in `../docs/schnittstelle.md`) | fehlt |
 | Zustandsautomat mit scharf/nicht scharf, NOT-AUS, Modi | fehlt |
 | Failsafe bei Funk- oder Verbindungsverlust | fehlt (Signalverlust des Senders wird nur ausgegeben) |
-| Navigation: Wegpunkte, Return Home, Geofence, Tempo- und Gasgrenze | fehlt |
+| Navigation: Wegpunkte, Return Home, Tempo- und Gasgrenze | fehlt |
 | Parameter und Kurs im Flash (NVS) | fehlt |
 | Kühlpumpe automatisch nach ESC-Temperatur, Drehzahl | Pumpe nur ein/aus, Auto fehlt |
 | mAh/Wh aufsummieren, Reset, im Flash sichern | fehlt |
@@ -85,3 +86,8 @@ Beim Lesen der Hauptfirmware aufgefallen, nicht geprüft oder behoben:
 - Alles, was das Boot bewegt (Gas, Ruder, Pumpe), geht durch eine Stelle, die `armed`, NOT-AUS und Grenzen prüft (sobald es sie gibt).
 - Kommentare auf Deutsch, wie im bestehenden Code.
 - Was das Dashboard erwartet, steht in `../docs/schnittstelle.md`. Ändert sich etwas, dort zuerst anpassen.
+
+
+## Aufgabenliste
+
+Was die Firmware können muss, mit Status und Verweisen auf den Vertrag: `docs/firmware-aufgaben.md`. Neu dazugekommen ist das **Fahrgebiet** (Pflicht, `setFence`, Rückweg und Umweg im Gebiet).

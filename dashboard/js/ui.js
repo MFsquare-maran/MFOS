@@ -50,6 +50,37 @@
   M.icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
   M.hydrateIcons = (root = document) => $$('i[data-icon]', root).forEach(el => { if (!el.firstChild) el.innerHTML = M.icon(el.dataset.icon); });
 
+  /* ---------- Boot von oben mit Lampen ----------
+     Eine Zeichnung fuer Karte, Kompass und Licht-Kachel. Bug nach oben.
+     Rot/Gruen: halber Tropfen mittschiffs an den Seiten, zwei weisse Lampen
+     nebeneinander am Mast auf 2/3 der Bootshoehe. Die Lampen folgen dem Lichtmodus
+     (M.applyLamps, bei jedem Tick fuer alle Elemente mit Klasse lamp-host). */
+  M.boatTop = (vb = '10 0 40 100', attrs = '', cls = '') => `<svg viewBox="${vb}" ${attrs} class="boat-top ${cls}" aria-hidden="true">
+      <g stroke-linejoin="round">
+        <path class="hull b-hull" d="M30 3C43 20 46.5 42 45.5 70C45 84 42.5 92 38.5 96H21.5C17.5 92 15 84 14.5 70C13.5 42 17 20 30 3Z"/>
+        <path class="b-deck" d="M30 14V90M23 72H37"/>
+        <path class="lamp r" d="M16.3 44C12.5 46 10.5 49.5 10.5 53C10.5 56 12.5 57.8 16.3 58.8Z"/>
+        <path class="lamp g" d="M43.7 44C47.5 46 49.5 49.5 49.5 53C49.5 56 47.5 57.8 43.7 58.8Z"/>
+        <circle class="lamp w" cx="26" cy="35" r="3.3"/>
+        <circle class="lamp w" cx="34" cy="35" r="3.3"/>
+      </g></svg>`;
+  M.lampStates = () => {                       // [rot, gruen, weiss 1, weiss 2] je 'on', 'on flash', 'on blink' oder ''
+    const parts = M.LIGHT_MODES[s.light].lamps.split('|').filter(Boolean), st = ['', '', '', ''];
+    parts.forEach(p => {
+      const [letters, anim] = p.split(':'); let w = 0;
+      [...letters].forEach(ch => { st[ch === 'r' ? 0 : ch === 'g' ? 1 : (w++ === 0 ? 2 : 3)] = 'on' + (anim ? ' ' + anim : ''); });
+    });
+    return st;
+  };
+  M.applyLamps = root => {
+    const st = M.lampStates();
+    root.querySelectorAll('.lamp').forEach((l, i) => {
+      const c = `lamp ${['r', 'g', 'w', 'w'][i]} ${st[i]}`.trim();
+      if (l.getAttribute('class') !== c) l.setAttribute('class', c);
+    });
+  };
+  M.on('tick', () => document.querySelectorAll('.lamp-host').forEach(M.applyLamps));
+
   /* ---------- Einheit Geschwindigkeit (km/h <-> m/s) ---------- */
   // Intern ist alles in km/h; umgerechnet wird nur bei der Anzeige und Eingabe.
   M.units = { speed: 'kmh' };
@@ -146,13 +177,23 @@
       row('Lage (Roll/Pitch)', Math.max(Math.abs(s.roll), Math.abs(s.pitch)) > 20 ? 'warn' : 'ok', `${s.roll.toFixed(0)}° / ${s.pitch.toFixed(0)}°`),
       row('Innenraum', s.temps.hull >= P.hullWarn ? 'warn' : 'ok', `${s.temps.hull.toFixed(0)} °C`),
       row('Testmodus', s.test.active ? 'fail' : 'ok', s.test.active ? 'aktiv, erst beenden' : 'aus'));
+    const fo = s.fence;
+    list.push(row('Fahrgebiet', fo ? 'ok' : 'fail', fo ? `${fo.poly.length} Punkte, auf dem Boot` : 'fehlt: im Missionsplaner zeichnen und senden'));
+    if (fo) {
+      const inn = M.fence.inside(s.pos), rt = inn ? M.fence.route(s.pos, s.home) : null;
+      list.push(row('Boot im Fahrgebiet', inn ? 'ok' : 'fail', inn ? `${Math.round(M.fence.distToEdge(s.pos))} m vom Rand` : 'ausserhalb'));
+      list.push(row('Rückweg nach Home', rt ? 'ok' : 'fail', rt ? `${M.fmtDist(rt.len)}, bleibt im Fahrgebiet` : 'kein Weg im Fahrgebiet'));
+    }
     if (kind === 'mission') {
-      const wps = M.resolveWps(s.mission.wps, s.home), dHome = M.geo.dist(s.pos, s.home);
+      const wps = M.resolveWps(s.mission.wps, s.home);
       list.push(row('Kurs', wps.length ? 'ok' : 'fail', wps.length ? `${wps.length} Wegpunkte` : 'keine Wegpunkte geladen'));
-      list.push(row('Home-Abstand', dHome > P.geofence ? 'fail' : dHome > P.geofence / 2 ? 'warn' : 'ok', `${M.fmtDist(dHome)} (Geofence ${M.fmtDist(P.geofence)})`));
+      if (fo && wps.length) {
+        const out = wps.filter(w => !M.fence.inside(w)).length;
+        let bad = 0, noWay = 0; wps.forEach((w, i) => { if (i && M.fence.legOutside(wps[i - 1], w)) { bad++; if (!M.fence.route(wps[i - 1], w)) noWay++; } });
+        list.push(row('Wegpunkte im Fahrgebiet', out ? 'fail' : 'ok', out ? `${out} ausserhalb` : 'alle innerhalb'));
+        list.push(row('Strecken im Fahrgebiet', noWay ? 'fail' : bad ? 'warn' : 'ok', noWay ? `${noWay} Strecke(n) ohne Weg im Gebiet` : bad ? `${bad} Strecke(n) führen aus dem Gebiet: das Boot fährt einen Umweg im Gebiet` : 'alle Strecken frei'));
+      }
       if (wps.length) {
-        const out = wps.filter(w => M.geo.dist(w, s.home) > P.geofence).length;
-        list.push(row('Wegpunkte im Geofence', out ? 'fail' : 'ok', out ? `${out} ausserhalb` : 'alle innerhalb'));
         let len = 0, p = s.pos; wps.forEach(w => { len += M.geo.dist(p, w); p = w; });
         const need = len / Math.max(M.speedLimit().kmh / 3.6, 0.1), have = Math.max(0, P.battCap - s.power.mah) / Math.max(s.power.a * 1000, 1000) * 3600;
         list.push(row('Akku reicht für den Kurs', have < need ? 'fail' : have < need * 1.5 ? 'warn' : 'ok', `${M.fmtDist(len)}, ca. ${M.fmtDur(need)} nötig, Rest ca. ${M.fmtDur(have)}`));
@@ -188,32 +229,41 @@
     setTimeout(() => el.remove(), 3600);
   };
 
-  /* ---------- Theme ---------- */
-  function setTheme(t) {
+  /* ---------- Darstellung: Auto (nach Tageszeit) / Hell / Dunkel ----------
+     Auto folgt dem Stand der Sonne am Home-Punkt (Dunkel ab kurz nach Sonnenuntergang), Hell und Dunkel sind fest.
+     Dasselbe gilt fuer die 3D-Szene in Live → Details (Tag, Daemmerung, Nacht). */
+  M.sunPos = (date, lat, lon) => {                      // Sonnenhoehe und -richtung (Grad), vereinfachte astronomische Formel
+    const rad = Math.PI / 180, n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+    const L = (280.46 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * rad;
+    const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad, eps = (23.439 - 0.0000004 * n) * rad;
+    const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    const ha = (((280.46061837 + 360.98564736629 * n) % 360) + lon) * rad - ra;
+    const el = Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha));
+    const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(lat * rad) - Math.sin(lat * rad) * Math.cos(ha));
+    return { el: el / rad, az: (az / rad + 360) % 360 };
+  };
+  const PREFS = ['auto', 'light', 'dark'], PREF_TXT = { auto: 'Auto (nach Tageszeit)', light: 'Hell', dark: 'Dunkel' };
+  let pref = 'auto'; try { const p = localStorage.getItem('mfos-theme'); if (PREFS.includes(p)) pref = p; } catch (e) { /* ignore */ }
+  M.themePref = () => pref;
+  const resolveTheme = () => pref !== 'auto' ? pref : (M.sunPos(new Date(), s.home.lat, s.home.lon).el < -1 ? 'dark' : 'light');
+  function applyTheme() {
+    const t = resolveTheme(), changed = document.documentElement.dataset.theme !== t;
     document.documentElement.dataset.theme = t;
-    try { localStorage.setItem('mfos-theme', t); } catch (e) { /* ignore */ }
-    M.emit('theme', t);
+    const btn = $('#themeBtn'); if (btn) { btn.dataset.badge = { auto: 'A', light: '☀', dark: '☾' }[pref]; btn.title = `Darstellung: ${PREF_TXT[pref]} – Klick wechselt (Auto, Hell, Dunkel)`; }
+    if (changed) M.emit('theme', t);
   }
+  M.setThemePref = p => { pref = p; try { localStorage.setItem('mfos-theme', p); } catch (e) { /* ignore */ } applyTheme(); M.emit('themepref', p); };
   M.theme = () => document.documentElement.dataset.theme;
-  (function initTheme() {
-    let t = null;
-    try { t = localStorage.getItem('mfos-theme'); } catch (e) { /* ignore */ }
-    if (!t) t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-  })();
+  document.documentElement.dataset.theme = resolveTheme();
+  setInterval(applyTheme, 60000);
   $('#unitBtn').textContent = M.spdUnit();
   $('#unitBtn').addEventListener('click', () => M.setSpeedUnit(M.units.speed === 'ms' ? 'kmh' : 'ms'));
-  $('#themeBtn').addEventListener('click', () => setTheme(M.theme() === 'dark' ? 'light' : 'dark'));
+  const showSrc = () => { const p = $('#tbSim'); if (p) p.hidden = M.source !== 'sim'; };
+  showSrc(); M.on('source', showSrc);
+  applyTheme();
+  $('#themeBtn').addEventListener('click', () => { const p = PREFS[(PREFS.indexOf(pref) + 1) % PREFS.length]; M.setThemePref(p); M.toast('Darstellung: ' + PREF_TXT[p], 'info'); });
 
   /* ---------- Navigation ---------- */
-  /* Top-Leiste: auf kleinen Fenstern liegen die weniger wichtigen Werte hinter «Mehr» */
-  $('#tbMore').addEventListener('click', e => {
-    e.stopPropagation();
-    const t = $('.topbar'), on = !t.classList.contains('more');
-    $('#tbSec').style.top = Math.round(t.getBoundingClientRect().bottom + 4) + 'px';
-    t.classList.toggle('more', on); $('#tbMore').setAttribute('aria-expanded', on); $('#tbMore').textContent = on ? 'Weniger ▴' : 'Mehr ▾';
-  });
-  document.addEventListener('click', e => { const t = $('.topbar'); if (t.classList.contains('more') && !e.target.closest('.tb-secbox')) { t.classList.remove('more'); $('#tbMore').textContent = 'Mehr ▾'; $('#tbMore').setAttribute('aria-expanded', false); } });
   M.showView = function (id) {
     if (!$('#view-' + id)) id = 'live';
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + id));
@@ -258,14 +308,6 @@
     $('#tbLteTxt').textContent = act === 'wifi' ? `${wf.ssid} · ${wf.rssi.toFixed(0)} dBm` : act === 'lte' ? `${s.lte.dbm.toFixed(0)} dBm` : 'keine';
     link.title = act === 'wifi' ? `Verbunden über WLAN «${wf.ssid}» (${wf.ip})` : act === 'lte' ? `Verbunden über LTE (${s.lte.operator}, ${s.lte.tech})` : 'Keine Verbindung zum Boot';
 
-    // LTE-Datenverbrauch seit dem letzten Reset, gegen die Monatsgrenze
-    const pct = s.data.sinceReset / s.params.dataLimit * 100;
-    const dEl = $('#tbData');
-    dEl.className = 'pill' + (pct >= 100 ? ' crit' : pct >= 80 ? ' warn' : '');
-    dEl.lastElementChild.textContent = `${s.data.sinceReset.toFixed(0)} MB · ${pct.toFixed(0)} %`;
-    dEl.title = `LTE-Daten (Schätzung): heute ${s.data.today.toFixed(1)} MB · seit Reset ${s.data.sinceReset.toFixed(1)} MB von ${s.params.dataLimit} MB · gesamt ${s.data.total.toFixed(0)} MB`
-      + (act === 'wifi' ? ' · über WLAN wird nichts gezählt' : '');
-
     const gps = $('#tbGps');
     gps.className = 'pill' + (s.gps.fix ? '' : ' warn');
     gps.lastElementChild.textContent = s.gps.fix ? `${s.gps.sats} Sat.` : 'Kein Fix';
@@ -280,15 +322,8 @@
 
     /* Energie, Temperaturen und Systeme */
     const P = s.params, put = (id, txt, cls = '') => { const el = $(id); el.className = 'pill' + (cls ? ' ' + cls : ''); el.lastElementChild.textContent = txt; };
-    put('#tbCur', `${s.power.a.toFixed(1)} A · ${s.power.w.toFixed(0)} W`);
-    const remainS = Math.max(0, P.battCap - s.power.mah) / Math.max(s.power.a * 1000, 1) * 3600;
-    put('#tbUsed', `${s.power.mah.toFixed(0)} mAh · ${s.power.wh.toFixed(1)} Wh`);
-    put('#tbRem', M.fmtDur(remainS));
     const tcls = (v, w, c) => v >= c ? 'crit' : v >= w ? 'warn' : '';
-    put('#tbHull', `${s.temps.hull.toFixed(1)} °C`, tcls(s.temps.hull, P.hullWarn, 999));
     put('#tbEsc', `${s.temps.esc.toFixed(1)} °C`, tcls(s.temps.esc, P.escWarn, P.escCrit));
-    put('#tbPump', s.pump.on ? `Läuft · ${s.pump.speed} % · ${{ auto: 'Auto', on: 'Ein', off: 'Aus' }[s.pump.mode]}` : `Aus · ${{ auto: 'Auto', on: 'Ein', off: 'Aus' }[s.pump.mode]}`, s.pump.on ? 'ok-p' : '');
-    put('#tbLight', M.LIGHT_MODES[s.light].name);
     put('#tbLeak', s.leak ? 'WASSER!' : 'Trocken', s.leak ? 'crit' : '');
   }
 

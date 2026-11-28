@@ -212,6 +212,9 @@ label.btn { cursor: pointer; }
 .map-sat { --boat-fill: #ffffff; --boat-line: #111111; --boat-det: #111111; }       /* Satellit: weiss mit dunklem Rand */
 .boat-icon .hull { fill: var(--boat-fill, #fff); stroke: var(--boat-line, #000); stroke-width: 1.6; }
 .boat-icon .det { stroke: var(--boat-det, #000); stroke-opacity: .85; }
+.boat-icon .b-deck { stroke: var(--boat-det, #000); opacity: .55; }
+.boat-icon .lamp:not(.on) { fill: var(--boat-det, #000); opacity: .2; stroke: none; }
+.boat-icon .hull { stroke-width: 1.6; }
 .boat-icon svg { width: 26px; height: 64px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); transition: transform .9s linear; }
 
 /* ---------- Formulare ---------- */
@@ -459,29 +462,24 @@ main:has(#view-live.active) { overflow: hidden; padding: 10px 12px; }
 .ov-main .stat-row { margin-bottom: 0; }
 .ov-main .stat.big b { font-size: clamp(20px, 3.4vh, 28px); }
 .ov-main .kv > div { padding: 3px 0; }
-.ov-side .inst { flex: 1 1 90px; min-height: 70px; margin: 0; grid-template-rows: minmax(0, 1fr); }
+.ov-side .inst { flex: 1 1 90px; min-height: 48px; margin: 0; grid-template-rows: minmax(0, 1fr); }
 .ov-side .inst svg { width: 100%; max-width: none; height: 100%; min-height: 0; }
 .ov-side .kv.two > div { padding: 2px 0; }
 .ov-side .bar-row { margin: 3px 0; }
-@container (min-width: 560px) {
+@container (min-width: 440px) {
   .tab-pane.ov.active { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-content: stretch; }
   .ov-side .inst { min-height: 110px; }
 }
 @media (max-aspect-ratio: 1/1), (max-width: 600px) {
-  #view-live .live-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(250px, 54%) minmax(0, 1fr); }
+  #view-live .live-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 49%) minmax(0, 1fr); }
 }
 @media (max-width: 480px) and (min-aspect-ratio: 1/2) {
   #view-live .live-grid { grid-template-rows: minmax(270px, 58%) minmax(0, 1fr); }
 }
 
-/* Top-Leiste: auf kleinen Fenstern liegen die weniger wichtigen Werte hinter «Mehr» */
-.tb-secbox { display: contents; }
-#tbMore { display: none; }
+/* Top-Leiste: kompakter auf kleinen Fenstern. Die weiteren Werte (LTE-Daten, Strom, Verbraucht, Rest, Innen, Pumpe, Licht) stehen in Live unter «Details». */
 @media (max-width: 1700px), (max-height: 820px) {
-  #tbMore { display: inline-flex; }
-  .tb-secbox { display: none; position: fixed; top: 48px; right: 10px; z-index: 2000; flex-wrap: wrap; gap: 6px; padding: 8px; max-width: min(560px, calc(100vw - 20px)); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
-  .topbar.more .tb-secbox { display: flex; }
-  .topbar { position: relative; padding: 6px 12px; gap: 10px; }
+  .topbar { padding: 6px 12px; gap: 10px; }
   .tb-title small { display: none; }
   .pill { padding: 3px 9px; font-size: 12px; }
 }
@@ -518,3 +516,194 @@ main:has(#view-live.active) { overflow: hidden; padding: 10px 12px; }
   #view-live .actionbar .btn i { display: none; }
 }
 .tb-title strong { white-space: nowrap; }
+
+@media (max-height: 760px) {
+  .ov-main .kv > div { padding: 2px 0; }
+  .ov-main .stat { padding: 5px 8px; }
+  .tab-pane.active { gap: 6px; }
+}
+
+/* Details: grosse Kacheln mit analogen Anzeigen */
+.det-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: 1 1 auto; min-height: 0; align-content: stretch; grid-auto-rows: minmax(74px, 1fr); }
+.det-kv { flex: none; margin-top: 4px; }
+.det-kv > div { padding: 2px 0; }
+.gt { display: grid; grid-template-columns: minmax(50px, 34%) minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; min-height: 0; overflow: hidden; --gc: var(--accent); }
+.gt.st-ok { --gc: var(--ok); } .gt.st-warn { --gc: var(--warn); border-color: var(--warn); } .gt.st-crit { --gc: var(--crit); border-color: var(--crit); } .gt.st-idle { --gc: var(--muted); }
+.gt-g { min-height: 0; color: var(--muted); display: grid; place-items: center; }
+.gt-g svg { width: 100%; height: 100%; max-height: 92px; }
+.gt-t { min-width: 0; display: grid; gap: 1px; }
+.gt-t label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.gt-t b { font-size: clamp(15px, calc(1.2vh + 9px), 24px); line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
+.gt.st-warn .gt-t b { color: var(--warn); } .gt.st-crit .gt-t b { color: var(--crit); }
+.gt-t small { color: var(--muted); font-size: 11.5px; line-height: 1.25; }
+.g-track { fill: none; stroke: var(--line); stroke-width: 7; stroke-linecap: round; }
+.g-val { fill: none; stroke: var(--gc); stroke-width: 7; stroke-linecap: round; }
+.g-needle line { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
+.g-hub { fill: var(--text); }
+.lamp { fill: var(--line); stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: .8; }
+.lamp.on.r { fill: #ff4d5d; color: #ff4d5d; } .lamp.on.g { fill: #35e08a; color: #35e08a; } .lamp.on.w { fill: #ffffff; color: #ffffff; }
+.lamp.on { filter: drop-shadow(0 0 2.5px currentColor); stroke: none; }
+.b-hull { fill: color-mix(in srgb, var(--muted) 14%, var(--panel)); stroke: var(--muted); stroke-width: 1.2; }
+.b-deck { fill: none; stroke: var(--muted); stroke-width: .8; opacity: .45; }
+#gt-light .gt-g svg { max-height: 100px; }
+.lamp.flash { animation: lampflash 1.3s steps(1) infinite; }
+.lamp.blink { animation: lampblink 1s steps(1) infinite; }
+@keyframes lampflash { 0%, 14% { opacity: 1; } 14.1%, 28% { opacity: .15; } 28.1%, 42% { opacity: 1; } 42.1%, 100% { opacity: .15; } }
+@keyframes lampblink { 0%, 50% { opacity: 1; } 50.1%, 100% { opacity: .15; } }
+@container (min-width: 480px) { .det-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 330px) { .gt { grid-template-columns: minmax(48px, 30%) minmax(0, 1fr); gap: 6px; padding: 6px 8px; } .gt-t small { display: none; } }
+
+#gt-light .gt-t b { font-size: clamp(13px, calc(.8vh + 7px), 17px); }
+
+#compass .cmp-boat .b-hull { fill: #ffffff; stroke: var(--muted); stroke-width: 1.6; }
+#compass .cmp-boat .b-deck { stroke: #0b1620; opacity: .45; }
+
+/* Live → Boot: 3D-Ansicht mit Overlays */
+.tab-pane.boat.active { padding: 0; overflow: hidden; }
+.boat3d { position: relative; flex: 1 1 auto; min-height: 160px; border-radius: 12px; overflow: hidden; background: radial-gradient(120% 90% at 50% 30%, color-mix(in srgb, var(--accent) 12%, var(--panel2)), var(--panel2)); border: 1px solid var(--line); }
+.boat3d:fullscreen { border-radius: 0; background: var(--bg); }
+.boat3d.full { position: fixed; inset: 0; z-index: 5000; border-radius: 0; }
+.boat3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.boat-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.b-lbl { position: absolute; left: 0; top: 0; will-change: transform; display: flex; align-items: center; font-size: 11px; line-height: 1.15; }
+.b-lbl i { width: 8px; height: 8px; border-radius: 50%; background: var(--gc, var(--accent)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc, var(--accent)) 30%, transparent); margin: -4px 0 0 -4px; flex: none; }
+.b-lbl span { display: grid; padding: 2px 7px; border: 1px solid var(--gc, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--panel) 88%, transparent); white-space: nowrap; }
+.b-lbl.sideR span { margin-left: 16px; } .b-lbl.sideL { flex-direction: row-reverse; } .b-lbl.sideL span { margin-right: 16px; }
+.b-lbl.sideL i { margin: -4px -4px 0 0; }
+.b-lbl small { color: var(--muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; }
+.b-lbl b { font-variant-numeric: tabular-nums; }
+.b-lbl.st-ok { --gc: var(--ok); } .b-lbl.st-warn { --gc: var(--warn); } .b-lbl.st-crit { --gc: var(--crit); } .b-lbl.st-idle { --gc: var(--muted); }
+.b-lbl.st-warn b { color: var(--warn); } .b-lbl.st-crit b { color: var(--crit); }
+.boat-tools { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.boat-tools button { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); font-size: 12px; font-weight: 600; }
+.boat-tools button:hover { border-color: var(--accent); color: var(--accent); }
+.boat-tools .chk { margin-left: auto; padding: 4px 8px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--line); }
+.boat-msg { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 20px; text-align: center; color: var(--muted); }
+
+/* ===== Live: Umschalter Karte | Details, 3D-Ansicht in der Mitte ===== */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel2); flex: none; }
+.seg button { padding: 5px 14px; font-size: 12.5px; font-weight: 600; color: var(--muted); border: 0; background: none; }
+.seg button.active { background: var(--accent); color: var(--accent-ink); }
+.tools-map, .tools-boat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.tools-boat button { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); font-size: 12px; font-weight: 600; }
+.tools-boat button:hover { border-color: var(--accent); color: var(--accent); }
+.map-card.mode-boat .map { visibility: hidden; }
+#view-live .map-wrap .boat3d { position: absolute; inset: 0; min-height: 0; border-radius: 0; border: 0; background: #0b1620; overflow: hidden; --cw: 150px; --ch: 60px; }
+.boat-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.boat-lines g { --gc: #8aa6b8; }
+.boat-lines g[data-st="ok"] { --gc: var(--ok); } .boat-lines g[data-st="warn"] { --gc: var(--warn); } .boat-lines g[data-st="crit"] { --gc: var(--crit); }
+.bl { fill: none; stroke: var(--gc); stroke-width: 1.3; opacity: .85; }
+.bd { fill: var(--gc); stroke: #fff; stroke-width: 1; }
+.boat-wp { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.b-wpl { position: absolute; left: 0; top: 0; display: grid; text-align: center; padding: 2px 9px; border-radius: 9px; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid #8aa6b8; font-size: 12px; line-height: 1.2; will-change: transform; white-space: nowrap; }
+.b-wpl b { font-size: 13px; } .b-wpl span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.b-wpl.next { border-color: var(--warn); } .b-wpl.next b { color: var(--warn); font-size: 16px; } .b-wpl.next span { font-size: 14px; color: var(--text); }
+.b-wpl.home { border-color: var(--ok); } .b-wpl.home b { color: var(--ok); }
+.b-card { position: absolute; top: 0; width: var(--cw); height: var(--ch); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 10px; background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--line); border-radius: 12px; --gc: var(--accent); transition: top .3s ease; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); overflow: hidden; }
+.b-card.sideL { left: 8px; } .b-card.sideR { right: 8px; }
+.b-card[data-st="ok"] { --gc: var(--ok); } .b-card[data-st="warn"] { --gc: var(--warn); border-color: var(--warn); } .b-card[data-st="crit"] { --gc: var(--crit); border-color: var(--crit); } .b-card[data-st="idle"] { --gc: var(--muted); }
+.bc-g { width: clamp(34px, calc(var(--ch) * .78), 64px); height: calc(var(--ch) - 12px); max-height: 64px; display: grid; place-items: center; color: var(--muted); }
+.bc-g svg { width: 100%; height: 100%; }
+.bc-dot { width: 13px; height: 13px; border-radius: 50%; background: var(--gc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gc) 25%, transparent); }
+.bc-g.none { width: 20px; }
+.bc-t { min-width: 0; display: grid; gap: 0; }
+.bc-t label { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-t b { font-size: clamp(14px, calc(var(--ch) * .3), 22px); line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-t small { color: var(--muted); font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-card[data-st="warn"] b { color: var(--warn); } .b-card[data-st="crit"] b { color: var(--crit); }
+.boat3d.compact .bc-g:not(.none) { display: none; }
+.boat3d.compact .b-card { grid-template-columns: minmax(0, 1fr); padding: 3px 8px; gap: 0; }
+.boat3d.compact .bc-g.none { display: none; }
+.boat3d.compact .bc-t small { display: none; }
+.boat-info { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 14px; padding: 4px 12px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--line); font-size: 11px; max-width: calc(100% - 2 * var(--cw) - 40px); overflow: hidden; }
+.boat-info div { display: grid; gap: 0; white-space: nowrap; } .boat-info span { color: var(--muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .boat-info b { font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.boat3d.compact .boat-info { display: none; }
+
+.boat-wp { z-index: 2; } .boat-labels { z-index: 1; }
+
+.b-card[data-id="light"] .bc-t b { white-space: normal; font-size: clamp(12px, calc(var(--ch) * .22), 16px); line-height: 1.12; }
+@media (max-width: 600px) {
+  .tools-map, .tools-boat { flex-wrap: nowrap; white-space: nowrap; }
+}
+
+.boat-under { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: linear-gradient(rgba(14, 90, 125, .38), rgba(4, 28, 48, .62)); }
+.boat-under.on { opacity: 1; }
+.b-wpl.prev { border-color: #8aa6b8; opacity: .85; } .b-wpl.prev b { color: var(--muted); }
+
+.tools-boat { gap: 5px 6px; }
+.tools-boat button { padding: 3px 9px; font-size: 11.5px; }
+.tools-boat .chk.tg { font-size: 11.5px; gap: 4px; padding: 2px 4px; }
+.map-card.mode-boat #mapTarget { display: none; }
+
+/* Karte und 3D verschmelzen (Details): Karte liegt unter der Szene, ueberbreit, damit sie gedreht keine Ecken zeigt */
+.map-card.mode-boat #liveMap { visibility: visible; position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; will-change: transform, opacity; pointer-events: none; opacity: 0; transform-origin: 50% 50%; z-index: 0; }
+.map-card.mode-boat .leaflet-overlay-pane, .map-card.mode-boat .leaflet-marker-pane, .map-card.mode-boat .leaflet-shadow-pane, .map-card.mode-boat .leaflet-tooltip-pane, .map-card.mode-boat .leaflet-popup-pane, .map-card.mode-boat .leaflet-control-container { display: none; }
+#view-live .map-wrap .boat3d { background: transparent; z-index: 1; }
+
+/* Die uebergrosse Karte unter der Szene darf nicht in die Knopfleisten ragen */
+.map-card.mode-boat .map-wrap { overflow: hidden; }
+/* Darstellung (Auto/Hell/Dunkel): kleines Kennzeichen am Knopf */
+.icon-btn { position: relative; }
+#themeBtn::after { content: attr(data-badge); position: absolute; right: -4px; bottom: -4px; min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 10px; line-height: 15px; text-align: center; }
+/* Tablet: Werte kleiner */
+.boat3d.tablet .b-card { padding: 3px 7px; gap: 6px; }
+.boat3d.tablet .bc-g:not(.none) { width: clamp(28px, calc(var(--ch) * .7), 46px); }
+.boat3d.tablet .bc-t b { font-size: clamp(13px, calc(var(--ch) * .27), 18px); }
+.boat3d.tablet .bc-t label { font-size: 9.5px; } .boat3d.tablet .bc-t small { font-size: 10px; }
+@media (min-width: 761px) and (max-width: 1180px) {
+  .side-card { font-size: 12.5px; }
+  .ov-main .stat.big b { font-size: clamp(17px, 2.8vh, 22px); }
+  .ov-main .stat label, .kv span { font-size: 11.5px; }
+  .ov-main .kv > div { padding: 2px 0; } .ov-side .bar-row { margin: 2px 0; }
+  .ov-side .kv.two > div { font-size: 12px; }
+  .tab { font-size: 12px; padding: 6px 3px; }
+}
+
+.boat3d.tablet .bc-g:not(.none) { width: clamp(26px, calc(var(--ch) * .6), 40px); }
+.boat3d.tablet .bc-t b { font-size: clamp(12.5px, calc(var(--ch) * .25), 17px); }
+.boat3d.tablet .b-card { grid-template-columns: auto minmax(0, 1fr); gap: 5px; padding: 3px 6px; }
+.boat3d.tablet .bc-t label { letter-spacing: .03em; }
+
+/* Tablet: Werte der Seitenspalte deutlich kleiner */
+@media (min-width: 761px) and (max-width: 1366px) and (pointer: coarse), (min-width: 761px) and (max-width: 1100px) {
+  #view-live .live-grid { grid-template-columns: minmax(0, 1fr) clamp(250px, 27vw, 340px); }
+  .side-card { font-size: 11.5px; padding: 4px 8px 8px; }
+  .ov-main .stat.big b { font-size: 16px; }
+  .ov-main .stat { padding: 3px 8px; } .ov-main .stat label { font-size: 10px; }
+  .ov-main .kv > div { padding: 1px 0; }
+  .side-card .kv b { font-size: 11.5px; } .side-card .kv span { font-size: 11px; }
+  .ov-side .inst { min-height: 60px; }
+  .ov-side .bar-row label, .ov-side .bar-row b { font-size: 10.5px; } .ov-side .bar-row { grid-template-columns: 38px 1fr 46px; margin: 1px 0; }
+  .ov-side .kv.two > div { font-size: 11px; }
+  .tab { font-size: 11.5px; padding: 5px 2px; }
+  #liveCtl .lc-label, #liveCtl .field label { font-size: 11px; }
+}
+.pill.sim { border-color: var(--warn); color: var(--warn); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; }
+.src-form { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin: 8px 0 4px; }
+.src-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.src-row select { padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; max-width: 170px; }
+
+/* Kartenansicht: Wegpunkt-Beschriftungen markanter */
+.boat3d.mapmode .b-wpl { background: var(--panel); border-width: 2px; padding: 3px 11px; font-size: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .55); }
+.boat3d.mapmode .b-wpl b { font-size: 15px; } .boat3d.mapmode .b-wpl.next b { font-size: 18px; } .boat3d.mapmode .b-wpl.next span { font-size: 16px; }
+
+#sWp { min-width: 150px; }
+
+.wp-pin.map3d { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; will-change: transform; }
+.boat3d.mapmode .b-wpl { display: none; }
+
+/* Live → Übersicht: zuerst die zwei Anzeigen, darunter alle Werte */
+.side-card .tab-pane.ov.active { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; align-content: start; }
+.side-card .tab-pane.ov .ov-side { flex: 0 0 auto; }
+.side-card .tab-pane.ov .ov-side .inst { flex: 0 0 auto; height: clamp(96px, 17vh, 150px); min-height: 0; }
+.ov-main { flex: 0 0 auto; }
+.ov-data { --ch: 58px; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 6px; padding-bottom: 4px; }
+.ov-data .b-card { position: static; width: auto; height: var(--ch); transition: none; box-shadow: none; }
+
+.map-card.mode-boat #liveMap { left: -100%; top: -100%; width: 300%; height: 300%; transform-origin: 0 0; }
+
+.tg-sel { font-size: 11.5px; padding: 2px 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+
+.fc-v { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #ff5c6c; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: grab; }
+.fc-m { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: rgba(255,255,255,.85); border: 2px solid #ff5c6c; opacity: .75; cursor: copy; }
+.lk-issues { margin: 4px 0 8px; padding-left: 18px; color: var(--warn); } .lk-issues:empty { display: none; }

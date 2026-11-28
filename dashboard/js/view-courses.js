@@ -37,12 +37,11 @@
       <h3>Kurs</h3>
       <input class="cname" id="cName" value="${esc(c.name)}" maxlength="60" aria-label="Kursname">
       <div class="mini-map" id="courseMap"></div>
-      ${st.outOfFence ? `<p class="notice">Dieser Kurs verlässt den Geofence (${M.fmtDist(st.maxHome)} von Home, erlaubt ${M.fmtDist(s.params.geofence)}).</p>` : ''}
       <div class="kv">
         ${kv('Wegpunkte', st.count + (st.hasHome ? ' (mit Home)' : ''))}
         ${kv('Länge', M.fmtDist(st.length))}
         ${kv('Geschätzte Dauer', `${M.fmtDur(st.duration)} bei ${M.fmtSpd(M.speedLimit().kmh)} ${M.spdUnit()}`)}
-        ${kv('Weiteste Entfernung von Home', M.fmtDist(st.maxHome), st.outOfFence ? 'warn-txt' : '')}
+        ${kv('Weiteste Entfernung von Home', M.fmtDist(st.maxHome), '')}
         ${kv('Start / Ende', `${st.startsAtHome ? 'Home' : 'Frei'} / ${st.endsAtHome ? 'Home' : 'Frei'}`)}
         ${kv('Erstellt', fmtDate(c.created))}
         ${kv('Geändert', fmtDate(c.modified))}
@@ -89,7 +88,7 @@
     const b = e.target.closest('[data-act]'); if (!b) return;
     const c = M.courses.get(selId); if (!c) return;
     const act = b.dataset.act;
-    if (act === 'send') M.actions.sendMission(c.wps, { id: c.id, name: c.name });
+    if (act === 'send') { if (c.home && (c.home.lat !== s.home.lat || c.home.lon !== s.home.lon)) M.actions.sendHome(c.home); M.actions.sendMission(c.wps, { id: c.id, name: c.name }); }
     else if (act === 'edit') { M.planner.load(c); M.showView('mission'); }
     else if (act === 'dup') { const n = M.courses.duplicate(c.id); selId = n.id; refresh(); M.toast(`«${n.name}» angelegt`, 'ok'); }
     else if (act === 'gpx' || act === 'json') M.exportCourse(c, act);

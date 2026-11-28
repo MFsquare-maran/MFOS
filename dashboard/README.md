@@ -20,11 +20,11 @@ Nach Änderungen an JavaScript oder CSS hilft ein hartes Neuladen (Strg + Umscha
 
 | Ansicht | Inhalt |
 |---|---|
-| **Live** | **Füllt das Fenster ohne Scrollen** (Querformat: Karte links, Seitenspalte rechts mit Tabs Übersicht, Details, Einstellungen; Hochformat: Karte oben). Karte mit Boot, Spur, Wegpunkten, Home, Geofence und Ankunftsradius. Kompass und Lage, Antriebssysteme (Soll Gas und Ruder), Telemetrie-Liste, Einstellungen (Licht, Kühlpumpe, Reisegeschwindigkeit, Maximales Gas, Ankunftsradius). Knöpfe: Scharf schalten, Mission starten, Manuell (Funke), Manuell Soft (Tempo vom Dashboard, Ruder von der Funke), Stopp, Return Home, NOT-AUS |
+| **Live** | **Füllt das Fenster ohne Scrollen** (Querformat: Karte links, Seitenspalte rechts mit Tabs Übersicht, Einstellungen; in der Mitte steht das Boot im Wasser in 3D (feste Welt 1:1, Szene nach Tageszeit, die Karte steckt als Untergrund darin) mit allen Bojen, Pfad, Ankunftsradius, Kompassring und grossen Werte-Karten links und rechts. Beim Herauszoomen geht die 3D-Szene fliessend in die Karte über (und beim Hineinzoomen zurück); Hochformat: Karte oben). Karte mit Boot, Spur, Wegpunkten, Home und Ankunftsradius. Kompass und Lage, Antriebssysteme (Soll Gas und Ruder), Telemetrie-Liste, Einstellungen (Licht, Kühlpumpe, Reisegeschwindigkeit, Maximales Gas, Ankunftsradius). Knöpfe: Scharf schalten, Mission starten, Manuell (Funke), Manuell Soft (Tempo vom Dashboard, Ruder von der Funke), Stopp, Return Home, NOT-AUS |
 | **Mission** | Wegpunkte per Klick setzen, verschieben, sortieren. Home-Position einstellen und als Wegpunkt «H» einbauen. Als Kurs speichern, an das Boot senden |
 | **Kurse** | Kursbibliothek mit Namen. Import (GPX, GeoJSON, JSON, CSV), Export (GPX, JSON), Kennzahlen (Länge, Dauer, weiteste Entfernung von Home), «Auf Boot spielen» |
 | **Telemetrie** | Kacheln und neun einzelne Zeitreihen. Zeitfenster 1 min bis 5 h oder eigener Wert, Zoom |
-| **Einstellungen** | **Verbindung** (Auto, Nur LTE, Nur WLAN, WLAN-Zugang) und alle Parameter, Zähler zurücksetzen (Akku, LTE-Daten) |
+| **Einstellungen** (oben: Datenquelle Simulation / Echte Daten und Standort des simulierten Boots setzen) | **Verbindung** (Auto, Nur LTE, Nur WLAN, WLAN-Zugang) und alle Parameter, Zähler zurücksetzen (Akku, LTE-Daten) |
 | **Tuning** | Regler (Tempo, Kurs, Gierrate, Bahn) und weitere Tuning-Werte bearbeiten, mit Quittung senden, Tuning-Modus mit eigenem Scharfschalten (nur auf dieser Seite), Sprungtest mit Diagramm und Kennzahlen, letzter guter Satz, Profile, Export/Import. Mockup: die Verläufe rechnet ein Platzhalter-Boot (`tune-sim.js`) |
 | **Tests** | Aktoren einzeln prüfen: Motor, Ruder-Servo, Kühlpumpe, vier Lichtkanäle |
 | **Replay** | Aufgezeichnete Fahrten abspielen, Kennzahlen, Download als CSV, GPX oder JSON |
@@ -50,7 +50,7 @@ Vollständig mit allen Schlüsseln, Einheiten und Fehlercodes: [`../docs/schnitt
 | Was | Inhalt | Takt |
 |---|---|---|
 | Telemetrie | Position, Geschwindigkeit, Kurs, Lage (Roll, Pitch, Heading), Akku (V, A, W, mAh, Wh), Temperaturen (Innenraum, ESC), Druck, Leck, Soll Gas und Ruder, Modus, scharf, Testmodus, aktiver Wegpunkt, Kurs-Name, Pumpe (Modus, Drehzahl, läuft), Licht, GPS (Satelliten, Fix), Verbindung (LTE/WLAN, Signal), Datenzähler, Firmware-Version | Parameter «Sendeintervall», Standard 1 s, kleinster Wert 100 ms; Zustände auch sofort bei Änderung |
-| Ereignisse | Boot, scharf/entschärft, NOT-AUS, Mission gestartet und fertig, Home erreicht, Failsafe, Geofence, Testmodus, Verbindungswechsel, WLAN-Ergebnis, Zähler zurückgesetzt | bei Eintritt |
+| Ereignisse | Boot, scharf/entschärft, NOT-AUS, Mission gestartet und fertig, Home erreicht, Failsafe, Testmodus, Verbindungswechsel, WLAN-Ergebnis, Zähler zurückgesetzt | bei Eintritt |
 | Quittungen | `ok` oder Fehlercode zu jedem Befehl | innerhalb 2 s |
 | Online-Status | online, bei Ausfall «offline» (Last Will) | – |
 
@@ -59,7 +59,7 @@ Vollständig mit allen Schlüsseln, Einheiten und Fehlercodes: [`../docs/schnitt
 | Gruppe | Befehle |
 |---|---|
 | Fahren | `arm`, `disarm`, `start`, `stop`, `rth`, `estop`, `release` |
-| Konfiguration | `setMission` (Kurs mit Wegpunkten, auch `{"home": true}`), `setHome`, `setParams` (Reisegeschwindigkeit, Maximales Gas, Ankunftsradius, Schleife, Geofence, Failsafe, Timeout, Pumpen-Schwellen, Sendeintervall u. a.) |
+| Konfiguration | `setMission` (Kurs mit Wegpunkten, auch `{"home": true}`), `setHome`, `setParams` (Reisegeschwindigkeit, Maximales Gas, Ankunftsradius, Schleife, Failsafe, Timeout, Pumpen-Schwellen, Sendeintervall u. a.) |
 | Aktoren | `setLight` (0–5), `setPumpMode` (`auto`/`on`/`off`), `setPumpSpeed` (10–100 %) |
 | Zähler | `resetConsumption`, `resetLteData` |
 | Verbindung | `setNetMode` (`auto`/`lte`/`wifi`), `setWifi` (SSID, Passwort), `forgetWifi` |
@@ -119,6 +119,8 @@ dashboard/
     ├── view-control.js  Ansicht Einstellungen (Verbindung, Parameter, Zähler)
     ├── tune-defs.js     Tuning: Werteliste, Grenzen, Standardwerte (vor state.js geladen)
     ├── tune-sim.js      Tuning: Platzhalter-Boot für die Sprungtests (entfällt mit echtem Boot)
+    ├── view-details.js  Werte-Karten mit analogen Anzeigen (Daten für Live → Details)
+    ├── view-boat.js     Live → Details: 3D-Szene (three.js aus vendor/three, Modelle aus assets/)
     ├── view-tuning.js   Ansicht Tuning
     ├── view-tests.js    Ansicht Tests
     ├── view-replay.js   Ansicht Replay
@@ -139,3 +141,9 @@ Bibliotheken kommen von einem CDN: Leaflet 1.9.4, Chart.js 4.4.1 mit Zoom-Plugin
 - Das Sendeintervall ändert die Simulation nicht (sie läuft immer im 1-Sekunden-Takt).
 
 Arbeitsregeln für Änderungen am Dashboard stehen in [`../CLAUDE.md`](../CLAUDE.md).
+
+
+
+## Fahrgebiet (Pflicht)
+
+Missionsplaner → Karte «Fahrgebiet (Pflicht)»: Punkte auf die Karte klicken, ziehen, per Doppelklick löschen, über die kleinen Punkte auf der Linie einfügen. «An Boot senden» schickt `setFence` (`docs/schnittstelle.md` 6b). Ohne Fahrgebiet ist Scharfschalten gesperrt. Rechnung in `js/fence.js`, Oberfläche in `js/view-fence.js`.

@@ -74,7 +74,7 @@ Ausführlich mit Entscheidungen, offenen Punkten und der Reihenfolge fürs Weite
 | Treiber (GPS, IMU, INA226, BMP280, ADS1115, PCA9685, Licht, Pumpe, SBUS, ESC, Servo) | vorhanden, im Selbsttest und in der Hauptfirmware angesprochen |
 | Fahren per Fernsteuerung | Gas und Ruder werden vom Sender durchgereicht, **ohne Failsafe** |
 | Funkverbindung (LTE, WLAN, MQTT) | **fehlt** |
-| Navigation (Wegpunkte abfahren, Return Home, Geofence) | **fehlt** |
+| Navigation (Wegpunkte abfahren, Return Home) | **fehlt** |
 | Scharf schalten, NOT-AUS, Testmodus, Befehls-Verfall | **fehlt** in der Firmware, im Dashboard als Simulation fertig |
 | Dashboard | fertig als Mockup: Live, Mission, Kurse, Telemetrie, Einstellungen, Tuning, Tests, Replay, Status |
 | Server: MQTT-Broker (Mosquitto, Rechte pro Boot) und passwortgeschützter Web-Server, TLS durch den Reverse Proxy | in `deploy/`, in Portainer deployt, Fehler anhand der Logs behoben; Start nach dem letzten Fix noch zu bestätigen |

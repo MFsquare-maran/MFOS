@@ -172,6 +172,7 @@ Ein Boot kann nie ein anderes Boot lesen oder steuern.
 | Stack | Container ohne Root, alle Rechte entzogen, `no-new-privileges`, schreibgeschütztes Dateisystem, Speicher- und Prozessgrenzen, kein Docker-Socket | Ausbruch bei einer Lücke |
 | Stack, Firewall | Ports nur an der LAN-Adresse, in der Firewall nur für den Proxy offen, nie am Router weitergeleitet | Direkter Zugriff am Proxy vorbei |
 | Stack | Sicherheits-Header (CSP, X-Frame-Options, Referrer-Policy, HSTS …) | Einschleusen von Skripten, Einbetten |
+| Stack | Die CSP erlaubt Bilder (`img-src`) nur von `wmts.geo.admin.ch` (swisstopo-Karte), `s3.amazonaws.com` (Höhenkacheln) und Esri; dabei sieht der Server die Kartenausschnitte, die das Dashboard anzeigt | Daten an unbekannte Server |
 | Stack | Offizielle Basis-Bilder, Dependabot meldet wöchentlich neue Versionen | Veraltete, verwundbare Software |
 
 ## Grenzen, ehrlich gesagt

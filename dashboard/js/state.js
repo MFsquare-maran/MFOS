@@ -49,7 +49,6 @@
     { key: 'maxThrottle', group: 'Navigation', label: 'Maximales Gas', unit: '%', min: 20, max: 100, step: 5, def: 70, hint: 'Harte Grenze. Die stärkere Begrenzung (Gas oder Tempo) gilt' },
     { key: 'arriveRadius', group: 'Navigation', label: 'Ankunftsradius', unit: 'm', min: 2, max: 30, step: 1, def: 8 },
     { key: 'loop', group: 'Navigation', label: 'Mission wiederholen', type: 'bool', def: true },
-    { key: 'geofence', group: 'Sicherheit', label: 'Geofence-Radius', unit: 'm', min: 50, max: 3000, step: 50, def: 600, hint: 'Um den Home-Punkt' },
     { key: 'failsafe', group: 'Sicherheit', label: 'Bei Verbindungsverlust', type: 'select', options: ['Stopp', 'Return Home', 'Position halten'], def: 'Return Home' },
     { key: 'linkTimeout', group: 'Sicherheit', label: 'Verbindungs-Timeout', unit: 's', min: 3, max: 120, step: 1, def: 10 },
     { key: 'battWarn', group: 'Akku', label: 'Warnschwelle', unit: 'V', min: 12, max: 17, step: 0.1, def: 14.4 },
@@ -106,6 +105,7 @@
     leak: false, test: freshTest(),
     pump: { mode: 'auto', on: false, speed: 100, since: null },   // Kuehlwasserpumpe fuer den ESC: Modus + Drehzahl in %
     light: 3,
+    fence: null, rthRoute: null, rthIdx: 0, legRoute: null,               // Fahrgebiet {poly:[{lat,lon}], sync} (Pflicht) und Rueckweg im Fahrgebiet
     mission: { wps: sampleWps(), active: 0, sync: 'ok', name: 'Rundkurs Nord', courseId: 'c-seed-1' },
     params: defaultParams(), paramSync: 'ok',
     // Regler-Tuning: aktiver Satz im Boot (cur) und letzter guter Satz (good), siehe docs/schnittstelle.md 6a
@@ -120,6 +120,33 @@
     track: [], history: [], alarms: [], eventLog: [], bootAt: Date.now()
   });
   s.lastSeen = s.now;
+  /* Zustand ueber ein Neuladen der Seite erhalten (nur Simulation, Mockup): Home, Kurs, Parameter, Pumpe, Licht, Position.
+     NICHT gemerkt: scharf, Modus, Testmodus. Nach dem Laden ist das Boot immer ENTSCHAERFT bzw. im Startzustand (Sicherheitsregel 1). */
+  const KEEP = 'mfos-state';
+  try {
+    const k = JSON.parse(localStorage.getItem(KEEP) || 'null');
+    if (k && localStorage.getItem('mfos-source') !== 'real') {
+      if (k.home) { s.home = k.home; }
+      if (k.pos) { s.pos = k.pos; s.heading = k.heading || 0; }
+      if (k.mission && Array.isArray(k.mission.wps)) Object.assign(s.mission, { wps: k.mission.wps, active: Math.min(k.mission.active || 0, Math.max(0, k.mission.wps.length - 1)), name: k.mission.name, courseId: k.mission.courseId });
+      if (k.params) Object.assign(s.params, k.params);
+      if (k.pump) Object.assign(s.pump, { mode: k.pump.mode, speed: k.pump.speed });
+      if (k.light != null) s.light = k.light;
+      if (k.fence && Array.isArray(k.fence.poly) && k.fence.poly.length >= 3) s.fence = k.fence;
+      if (k.netMode) s.net.mode = k.netMode;
+    }
+  } catch (e) { /* ignore */ }
+  let keepJson = '';
+  const keepSave = () => {
+    try {
+      const j = JSON.stringify({ home: s.home, pos: s.pos, heading: Math.round(s.heading), mission: { wps: s.mission.wps, active: s.mission.active, name: s.mission.name, courseId: s.mission.courseId }, params: s.params, pump: { mode: s.pump.mode, speed: s.pump.speed }, light: s.light, netMode: s.net.mode, fence: s.fence });
+      if (j !== keepJson) { keepJson = j; localStorage.setItem(KEEP, j); }
+    } catch (e) { /* ignore */ }
+  };
+  setInterval(keepSave, 2000); window.addEventListener('pagehide', keepSave);
+  // Datenquelle: 'sim' (Simulation) oder 'real' (echte Daten). Ein Backend gibt es noch nicht: bei 'real' bleibt das Dashboard offline.
+  M.source = 'sim'; try { if (localStorage.getItem('mfos-source') === 'real') M.source = 'real'; } catch (e) { /* ignore */ }
+  if (M.source === 'real') s.sim.offline = true;
   M.sampleWps = sampleWps;
   // Wegpunkt {home:true} = "Home einbeziehen": loest sich immer zur aktuellen Home-Position auf
   M.resolveWps = (list, home) => list.map(w => (w.home ? { ...(home || s.home) } : w));
@@ -183,12 +210,35 @@
     if (s.test.active) testTick();
 
     // ---- Ziel bestimmen ----
+    // Fuehrt die Gerade zum naechsten Wegpunkt aus dem Fahrgebiet, findet das Boot selbst den kuerzesten Weg im Gebiet (Umweg ueber Eckpunkte).
+    const detour = wp => {
+      const lr = s.legRoute;
+      if (!wp || !s.fence) { s.legRoute = null; return wp; }
+      if (!lr || lr.idx0 !== s.mission.active || lr.sync !== s.fence.sync) {
+        s.legRoute = null;
+        if (M.fence.legOutside(s.pos, wp)) {
+          const rt = M.fence.route(s.pos, wp);
+          if (!rt) { s.mode = 'STOP'; s.endReason = 'Kein Weg im Fahrgebiet'; M.log('Kein Weg im Fahrgebiet zum nächsten Wegpunkt: Mission gestoppt', 'crit'); return null; }
+          s.legRoute = { pts: rt.pts, idx: 1, idx0: s.mission.active, sync: s.fence.sync };
+          M.log(`Weg zu WP ${s.mission.active + 1} führt aus dem Fahrgebiet: Umweg über ${rt.pts.length - 2} Zwischenpunkt(e), ${Math.round(rt.len)} m`, 'warn');
+        } else s.legRoute = { pts: null, idx: 0, idx0: s.mission.active, sync: s.fence.sync };
+      }
+      const r2 = s.legRoute;
+      if (r2 && r2.pts) {
+        if (!M.fence.legOutside(s.pos, wp)) { r2.pts = null; return wp; }                    // Gerade ist wieder frei
+        while (r2.idx < r2.pts.length - 1 && M.geo.dist(s.pos, r2.pts[r2.idx]) < Math.max(P.arriveRadius, 5)) r2.idx++;
+        return r2.idx < r2.pts.length - 1 ? r2.pts[r2.idx] : wp;
+      }
+      return wp;
+    };
     let target = null;
-    if (s.mode === 'AUTO') target = wpAt(s.mission.active);
-    else if (s.mode === 'RTH') target = s.home;
+    if (s.mode !== 'AUTO') s.legRoute = null;
+    if (s.mode === 'AUTO') target = detour(wpAt(s.mission.active));
+    else if (s.mode === 'RTH') target = s.rthRoute && s.rthIdx < s.rthRoute.length ? s.rthRoute[s.rthIdx] : s.home;
     if (target && M.geo.dist(s.pos, target) < P.arriveRadius) {
       const wps = s.mission.wps;
-      if (s.mode === 'RTH') { s.mode = 'STOP'; s.endReason = 'Home erreicht'; target = null; M.log('Home erreicht'); }
+      if (s.mode === 'RTH' && s.rthRoute && s.rthIdx < s.rthRoute.length - 1) { s.rthIdx++; target = s.rthRoute[s.rthIdx]; }
+      else if (s.mode === 'RTH') { s.mode = 'STOP'; s.endReason = 'Home erreicht'; target = null; M.log('Home erreicht'); }
       else if (s.mission.active < wps.length - 1) { s.mission.active++; target = wpAt(s.mission.active); M.emit('mission'); }
       else if (P.loop && wps.length > 1) { s.mission.active = 0; target = wpAt(0); M.emit('mission'); }
       else { s.mode = 'STOP'; s.endReason = 'Mission abgeschlossen'; target = null; M.log('Mission abgeschlossen'); }
@@ -281,7 +331,8 @@
     const dataPct = s.data.sinceReset / P.dataLimit * 100;
     if (dataPct >= 100) add('data', 'crit', `LTE-Datengrenze erreicht (${s.data.sinceReset.toFixed(0)} von ${P.dataLimit} MB)`);
     else if (dataPct >= 80) add('data', 'warn', `LTE-Daten bei ${dataPct.toFixed(0)} % der Monatsgrenze`);
-    if (M.geo.dist(s.home, s.pos) > P.geofence) add('fence', 'warn', 'Geofence verlassen');
+    if (!s.fence) add('nofence', 'warn', 'Kein Fahrgebiet gesetzt');
+    else if (!M.fence.inside(s.pos)) add('fence', 'crit', 'Boot ausserhalb des Fahrgebiets');
     if (s.mode === 'ESTOP') add('estop', 'crit', 'NOT-AUS aktiv');
 
     const prev = new Map(s.alarms.map(a => [a.id, a]));
@@ -305,6 +356,12 @@
     return true;
   }
   M.actions = {
+    // Fahrgebiet (Pflicht): Polygon, in dem sich das Boot bewegen darf. docs/schnittstelle.md 6b
+    setFence(poly) {
+      const err = M.fence.validate(poly, s.home);
+      if (err) { M.toast('Fahrgebiet abgelehnt: ' + err, 'crit'); return false; }
+      return send(`Fahrgebiet setzen (${poly.length} Punkte)`, () => { s.fence = { poly: M.clone(poly), sync: Date.now() }; s.rthRoute = null; M.emit('fence'); }, 900);
+    },
     // Scharf schalten: ohne "armed" fahren weder Mission noch Return Home
     // ---- Verbindung ----
     setNetMode(mode) {                           // 'auto' | 'lte' | 'wifi'
@@ -408,6 +465,7 @@
     arm() {
       if (s.test.active) return M.toast('Erst den Testmodus beenden', 'warn');
       if (s.mode === 'ESTOP') return M.toast('Erst NOT-AUS freigeben', 'warn');
+      if (!s.fence) return M.toast('Kein Fahrgebiet: im Missionsplaner zeichnen und senden', 'crit');
       send('Scharf schalten', () => { s.armed = true; M.log('Boot ist scharf', 'warn'); }, 600);
     },
     disarm() {
@@ -433,6 +491,7 @@
     start() {
       if (s.mode === 'TUNE') return M.toast('Im Tuning-Modus gibt es keine Mission – erst Tuning beenden', 'warn');
       if (!s.armed) return M.toast('Boot ist nicht scharf – erst scharf schalten', 'warn');
+      if (!s.fence) return M.toast('Kein Fahrgebiet: im Missionsplaner zeichnen und senden', 'crit');
       if (!s.mission.wps.length) return M.toast('Keine Wegpunkte geladen', 'warn');
       if (s.mode === 'ESTOP') return M.toast('Erst NOT-AUS freigeben', 'warn');
       send('Mission starten', () => { s.mode = 'AUTO'; if (s.mission.active >= s.mission.wps.length) s.mission.active = 0; M.emit('mission'); });
@@ -460,7 +519,10 @@
     rth() {
       if (s.mode === 'TUNE') return M.toast('Im Tuning-Modus nicht möglich – erst Tuning beenden', 'warn');
       if (!s.armed) return M.toast('Boot ist nicht scharf – erst scharf schalten', 'warn');
-      send('Return Home', () => { s.mode = 'RTH'; }, 300);
+      if (!s.fence) return M.toast('Kein Fahrgebiet: im Missionsplaner zeichnen und senden', 'crit');
+      const rt = M.fence.route(s.pos, s.home);
+      if (!rt) return M.toast('Kein sicherer Rückweg im Fahrgebiet (Boot oder Home ausserhalb?)', 'crit');
+      send('Return Home', () => { s.rthRoute = rt.pts; s.rthIdx = 1; s.mode = 'RTH'; M.log(`Return Home über ${rt.pts.length - 1} Teilstrecke(n), ${Math.round(rt.len)} m, im Fahrgebiet`); }, 300);
     },
     estop() { s.mode = 'ESTOP'; s.armed = false; s.endReason = 'NOT-AUS'; M.log('NOT-AUS ausgelöst', 'crit'); M.toast('NOT-AUS gesendet', 'crit'); M.emit('tick'); },
     // Nach der Freigabe bleibt das Boot ENTSCHAERFT; erneutes Scharfschalten ist noetig
@@ -496,6 +558,26 @@
 
   /* ---------- Start ---------- */
   // Boot (neu) eingeschaltet: Antrieb aus, NICHT scharf, Stillstand
+  Object.assign(M.actions, {
+    // Nur Simulation: Datenquelle wechseln
+    setSource(src) {
+      M.source = src === 'real' ? 'real' : 'sim';
+      try { localStorage.setItem('mfos-source', M.source); } catch (e) { /* ignore */ }
+      s.sim.offline = M.source === 'real';
+      M.log(M.source === 'real' ? 'Datenquelle: echte Daten (noch kein Backend, keine Verbindung)' : 'Datenquelle: Simulation', 'warn');
+      M.toast(M.source === 'real' ? 'Echte Daten: noch kein Backend angeschlossen' : 'Simulation eingeschaltet', M.source === 'real' ? 'warn' : 'ok');
+      M.emit('source', M.source); M.emit('tick');
+    },
+    // Nur Simulation, nur zum Testen: Boot sofort an einen Ort setzen (springt, ohne hinzufahren). Kurs optional.
+    simSetPos(lat, lon, hdg) {
+      if (M.source !== 'sim') return M.toast('Nur in der Simulation möglich', 'warn');
+      if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return M.toast('Koordinaten ungültig (Breite −90 bis 90, Länge −180 bis 180)', 'crit');
+      s.pos = { lat, lon }; s.speed = 0; s.track.length = 0;
+      if (isFinite(hdg)) s.heading = ((hdg % 360) + 360) % 360;
+      M.log(`Simulation: Boot gesetzt auf ${lat.toFixed(5)}, ${lon.toFixed(5)}`, 'warn');
+      M.emit('simpos'); M.emit('tick');
+    }
+  });
   M.simReboot = function () {
     s.armed = false; s.mode = 'STOP'; s.endReason = 'Neustart'; s.speed = 0; s.target = null; s.targetBrg = null;
     s.cmd.throttle = 0; s.cmd.rudder = 50; s.pump.mode = 'auto'; s.pump.on = false; s.pump.since = null; s.test = freshTest();

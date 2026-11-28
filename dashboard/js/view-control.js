@@ -159,5 +159,39 @@
 
   M.on('units', () => { if (M.currentView === 'control') renderParams(); });
   M.on('params', () => { if (s.paramSync === 'ok') draft = M.clone(s.params); renderParams(); });
-  M.on('view', id => { if (id === 'control') { renderParams(); renderNet(); } });
+
+  /* =================== Datenquelle: Simulation oder echte Daten =================== */
+  function renderSrc() {
+    const sim = M.source === 'sim';
+    document.querySelectorAll('#srcMode .chip').forEach(b => b.classList.toggle('active', b.dataset.src === M.source));
+    const tag = $('#srcTag'); tag.textContent = sim ? 'Simulation' : 'Echte Daten (offline)'; tag.className = 'tag ' + (sim ? 'warn' : '');
+    $('#srcHint').textContent = sim
+      ? 'Alle Werte sind simuliert. Der Standort des Boots lässt sich unten setzen.'
+      : 'Echte Daten brauchen ein Backend hinter dem Server (noch nicht gebaut). Bis dahin bleibt das Dashboard offline und zeigt nichts Neues.';
+    $('#srcSim').hidden = !sim;
+    const wp = $('#sWp'), n = s.mission.wps.length, html = n ? s.mission.wps.map((w, i) => `<option value="${i}">WP ${i + 1}${w.home ? ' (Home)' : ''}</option>`).join('') : '<option value="">(kein Kurs)</option>';
+    if (wp.dataset.h !== html) { wp.innerHTML = html; wp.dataset.h = html; }
+    $('#sWpGo').disabled = !n;
+    [['sLat', s.pos.lat], ['sLon', s.pos.lon]].forEach(([id, v]) => { const el = $('#' + id); if (document.activeElement !== el && !el.dataset.dirty) el.value = v.toFixed(5); });
+  }
+  const num = id => { const v = $('#' + id).value.trim(); return v === '' ? NaN : Number(v); };
+  $('#srcMode').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b && b.dataset.src !== M.source) { M.actions.setSource(b.dataset.src); renderSrc(); } });
+  ['sLat', 'sLon'].forEach(id => $('#' + id).addEventListener('input', e => { e.target.dataset.dirty = '1'; }));
+  $('#sLat').addEventListener('paste', e => {                    // «47.35, 8.68» einfuegen: beide Felder fuellen
+    const t = (e.clipboardData || window.clipboardData).getData('text'), m = t.match(/(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)/);
+    if (m) { e.preventDefault(); $('#sLat').value = m[1].replace(',', '.'); $('#sLon').value = m[2].replace(',', '.'); $('#sLat').dataset.dirty = $('#sLon').dataset.dirty = '1'; }
+  });
+  const setPos = (lat, lon, hdg) => { M.actions.simSetPos(lat, lon, hdg); ['sLat', 'sLon'].forEach(id => { delete $('#' + id).dataset.dirty; }); renderSrc(); };
+  $('#sSet').addEventListener('click', () => setPos(num('sLat'), num('sLon'), num('sHdg')));
+  $('#sHome').addEventListener('click', () => setPos(s.home.lat, s.home.lon, NaN));
+  $('#sCur').addEventListener('click', () => { ['sLat', 'sLon'].forEach(id => { delete $('#' + id).dataset.dirty; }); $('#sLat').value = s.pos.lat.toFixed(5); $('#sLon').value = s.pos.lon.toFixed(5); });
+  $('#sWpGo').addEventListener('click', () => {                  // 30 m vor den Wegpunkt, mit Blick darauf
+    const w = M.resolveWps(s.mission.wps, s.home)[Number($('#sWp').value)]; if (!w) return;
+    const prev = M.resolveWps(s.mission.wps, s.home)[Number($('#sWp').value) - 1] || s.home, brg = M.geo.bearing(prev, w);
+    const p = M.geo.move(w, (brg + 180) % 360, 30); setPos(p.lat, p.lon, brg);
+  });
+  M.on('source', renderSrc); M.on('simpos', renderSrc); M.on('mission', () => { if (M.currentView === 'control') renderSrc(); });
+  M.on('tick', () => { if (M.currentView === 'control') renderSrc(); });
+  renderSrc();
+  M.on('view', id => { if (id === 'control') { renderParams(); renderNet(); renderSrc(); } });
 })();
