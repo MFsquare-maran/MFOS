@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor-Test-Assistent</title>
+<style>
+  :root { --bg:#10151c; --card:#1a222d; --line:#2b3644; --txt:#e6edf5; --dim:#8d9bb0; --ok:#3ecf6e; --warn:#f0b429; --bad:#ff5d5d; --acc:#4da3ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.45 system-ui, sans-serif; }
+  .wrap { max-width:900px; margin:0 auto; padding:14px; display:grid; gap:12px; }
+  h1 { font-size:18px; margin:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pill { padding:2px 10px; border-radius:99px; background:#0003; border:1px solid var(--line); font-size:13px; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .dim { color:var(--dim); }
+  button, select { font:inherit; color:var(--txt); background:#243041; border:1px solid var(--line); border-radius:8px; padding:7px 14px; cursor:pointer; }
+  button.primary { background:var(--acc); color:#04111f; border-color:var(--acc); font-weight:600; }
+  button:disabled { opacity:.4; cursor:default; }
+  .steps { display:flex; flex-wrap:wrap; gap:6px; }
+  .step { padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:#0003; cursor:pointer; font-size:13px; }
+  .step.cur { border-color:var(--acc); background:#4da3ff22; }
+  .step .v { margin-left:6px; }
+  .bar { height:14px; border-radius:7px; background:#0004; overflow:hidden; border:1px solid var(--line); }
+  .bar > div { height:100%; width:0; background:var(--acc); transition:width .4s linear; }
+  .big { font-size:20px; font-weight:600; margin:8px 0; }
+  pre { margin:0; white-space:pre-wrap; font:13px/1.4 ui-monospace, Consolas, monospace; background:#0004; border-radius:8px; padding:10px; max-height:420px; overflow:auto; }
+  .oct { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; margin-top:6px; }
+  .oct div { padding:6px; text-align:center; border-radius:6px; background:#0004; border:1px solid var(--line); font-size:12px; }
+  .oct div.f { background:#3ecf6e33; border-color:var(--ok); }
+  .live { font:12px ui-monospace, Consolas, monospace; color:var(--dim); }
+  .hint { color:var(--dim); font-size:13px; }
+  .pose { display:grid; grid-template-columns:minmax(220px,300px) 1fr; gap:14px; margin-top:6px; }
+  @media (max-width:640px) { .pose { grid-template-columns:1fr; } }
+  canvas { width:100%; max-width:300px; aspect-ratio:5/4; background:#0004; border-radius:10px; border:1px solid var(--line); }
+  .sec { display:grid; grid-template-columns:repeat(8, 1fr); gap:4px; margin:8px 0; }
+  .sec div { height:46px; border-radius:6px; background:#0004; border:1px solid var(--line); position:relative; overflow:hidden; }
+  .sec div i { position:absolute; left:0; right:0; bottom:0; background:var(--acc); }
+  .sec div.f i { background:var(--ok); }
+  .sec div b { position:absolute; inset:0; text-align:center; font-size:11px; line-height:46px; font-weight:400; color:var(--txt); }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--dim); }
+  .sw { display:inline-block; width:14px; height:3px; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Sensor-Test-Assistent <span class="dim" style="font-weight:400">LSM9DS1 im Boot gegen Referenzsensor</span></h1>
+
+  <div class="card" id="conn">
+    <div class="row">
+      <span class="pill" id="pRef">Referenz …</span>
+      <span class="pill" id="pBoat">Boot …</span>
+      <span class="pill" id="pCal">Kalibrierung: keine</span>
+      <span class="pill" id="pNorth">Norden: nicht gesetzt</span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="port"></select>
+      <button id="bConn">Mit Bridge verbinden</button>
+      <button id="bOff">Trennen</button>
+      <span class="hint" id="status"></span>
+    </div>
+    <div class="live" id="live" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card"><div class="steps" id="steps"></div></div>
+
+  <div class="card" id="main">
+    <div class="big" id="title"></div>
+    <div id="text"></div>
+    <div class="row" style="margin:10px 0">
+      <button class="primary" id="bStart">Start</button>
+      <button id="bStop">Abbrechen</button>
+      <span id="algobox"><button id="bAlgo">Referenz auf Gyro-Modus stellen</button> <button id="bAlgo9" class="hint">zurück auf 9 Achsen</button> </span>
+      <span id="northbox"><label class="hint">Der Bug zeigt jetzt auf <input id="deg" type="number" step="0.5" value="0" style="width:70px;font:inherit;color:var(--txt);background:#243041;border:1px solid var(--line);border-radius:8px;padding:6px"> °</label> <button id="bNorth">Richtung setzen</button></span>
+      <button id="bSave">Kalibrierung speichern</button>
+      <button id="bNext">Weiter →</button>
+    </div>
+    <div id="posebox" style="display:none">
+      <div class="pose">
+        <div>
+          <canvas id="cv" width="300" height="240"></canvas>
+          <div class="legend"><span><span class="sw" style="background:#4da3ff"></span>dein Boot jetzt</span><span><span class="sw" style="background:#f0b429"></span>so sollst du es halten</span></div>
+        </div>
+        <div>
+          <div class="big" id="ptitle"></div>
+          <div id="ptext"></div>
+          <div class="hint" style="margin-top:8px">Zähler je Richtung (8 Sektoren zu 45°, jeder braucht <span id="pneed"></span> Messwerte):</div>
+          <div class="sec" id="psec"></div>
+          <div id="pstat" class="big"></div>
+          <div class="row">
+            <button class="primary" id="pReady">Bereit – Messen starten</button>
+            <button class="primary" id="pNext">Weiter →</button>
+            <button id="pRedo">Diese Lage nochmal</button>
+            <button id="pBack">← Zurück</button>
+            <button id="pSkip">Überspringen</button>
+            <button class="primary" id="pFinish">Auswerten</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="recbox" style="display:none">
+      <div class="big" id="phase"></div>
+      <div class="bar"><div id="fill"></div></div>
+      <div class="row hint" style="margin-top:4px"><span id="time"></span><span id="count"></span></div>
+      <div id="covbox" style="display:none">
+        <div class="hint" style="margin-top:8px">Abgedeckte Richtungen des Magnetfelds (grün = genug Daten):</div>
+        <div class="oct" id="oct"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="resbox" style="display:none">
+    <div class="big" id="verdict"></div>
+    <pre id="res"></pre>
+  </div>
+</div>
+
+<script>
+let S = null, cur = 0;
+const $ = id => document.getElementById(id);
+const VERD = { ok: ['✔ in Ordnung', 'ok'], warn: ['⚠ mit Vorbehalt', 'warn'], fail: ['✘ Problem', 'bad'] };
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json());
+
+async function loadPorts() {
+  const d = await (await fetch('/api/assistant/ports')).json();
+  $('port').innerHTML = d.ports.map(p => `<option value="${p.device}">${p.device} – ${p.description}</option>`).join('') || '<option value="">kein Port</option>';
+  if (d.state.port) $('port').value = d.state.port;
+}
+$('bConn').onclick = async () => { const r = await post('/api/connect', { mode: 'serial', port: $('port').value, baud: 921600 }); if (r.error) alert(r.error); };
+$('bOff').onclick = () => post('/api/connect', { mode: 'off' });
+$('bAlgo').onclick = async () => { const r = await post('/api/cmd', { action: 'algo', mode: '6' }); if (r.error) alert(r.error); };
+$('bAlgo9').onclick = async () => { const r = await post('/api/cmd', { action: 'algo', mode: '9' }); if (r.error) alert(r.error); };
+$('bNorth').onclick = async () => { const r = await post('/api/north', { deg: parseFloat($('deg').value) || 0, boat: true }); if (r.error) alert(r.error); };
+$('bStart').onclick = async () => { const r = await post('/api/assistant/start', { step: S.steps[cur].id }); if (r.error) alert(r.error); };
+$('bStop').onclick = () => post('/api/assistant/stop');
+$('bNext').onclick = () => { if (cur < S.steps.length - 1) { cur++; render(true); } };
+$('bSave').onclick = async () => {
+  const r = await post('/api/assistant/save');
+  if (r.error) return alert(r.error);
+  $('resbox').style.display = ''; $('verdict').textContent = 'Gespeichert: ' + r.file; $('verdict').className = 'big ok'; $('res').textContent = r.cpp;
+};
+
+function pill(el, text, cls) { el.textContent = text; el.className = 'pill ' + cls; }
+
+function render(force) {
+  if (!S) return;
+  const L = S.link, st = S.steps[cur];
+  const ref = L.ref_rate > 5, boat = L.boat_rate > 5;
+  pill($('pRef'), 'Referenz ' + (ref ? L.ref_rate + '/s' : 'keine Daten'), ref ? 'ok' : 'bad');
+  pill($('pBoat'), 'Boot ' + (boat ? L.boat_rate + '/s' : (L.boat === 0 ? 'Bluetooth getrennt' : 'keine Daten')), boat ? 'ok' : 'bad');
+  pill($('pCal'), S.cal ? 'Kalibrierung: Feldfehler ' + (S.cal.mag_sphere_error_pct != null ? S.cal.mag_sphere_error_pct.toFixed(1) : '?') + ' %' : 'Kalibrierung: keine', S.cal ? 'ok' : 'warn');
+  pill($('pNorth'), S.north_set ? 'Richtung gesetzt' : 'Richtung: nicht gesetzt', S.north_set ? 'ok' : 'dim');
+  $('status').textContent = S.status + (L.cfg ? '   [Boot: ' + L.cfg + ']' : '');
+  const lv = S.live;
+  $('live').textContent = (lv.boat ? 'Boot  a=' + lv.boat.a.join(' ') + '  g=' + lv.boat.g.join(' ') + '  m=' + lv.boat.m.join(' ') : 'Boot: –') +
+    '    ' + (lv.ref ? 'Referenz  roll=' + lv.ref.roll + ' pitch=' + lv.ref.pitch + ' kurs=' + lv.ref.heading : 'Referenz: –');
+
+  const rec = S.rec, busy = rec && (!rec.done || rec.analyzing);
+  $('steps').innerHTML = S.steps.map((s, i) => {
+    const r = S.results[s.id], v = r && r.verdict ? VERD[r.verdict] : null;
+    return `<div class="step ${i === cur ? 'cur' : ''}" data-i="${i}">${s.title}${v ? `<span class="v ${v[1]}">${v[0].charAt(0)}</span>` : ''}</div>`;
+  }).join('');
+  document.querySelectorAll('.step').forEach(e => e.onclick = () => { cur = +e.dataset.i; render(true); });
+
+  $('title').textContent = st.title;
+  $('text').textContent = st.text;
+  const rk = st.kind === 'record' || st.kind === 'guided';
+  $('bStart').style.display = rk ? '' : 'none';
+  $('bStart').textContent = st.kind === 'guided' ? 'Kalibrierung beginnen' : 'Start (5 s Vorlauf)';
+  $('bStart').disabled = !!busy;
+  $('bStop').style.display = rk ? '' : 'none';
+  $('bStop').disabled = !(rec && !rec.done);
+  $('northbox').style.display = st.needs_north ? '' : 'none';
+  $('algobox').style.display = st.needs_north || st.id === 'motor' ? '' : 'none';
+  $('bAlgo').textContent = S.ref_algo === '6' ? '✔ Referenz im Gyro-Modus' : 'Referenz auf Gyro-Modus stellen';
+  $('bSave').style.display = st.kind === 'save' ? '' : 'none';
+
+  const showRec = rec && rec.kind === st.id;
+  const guided = showRec && rec.pose && !rec.done;
+  $('posebox').style.display = guided ? '' : 'none';
+  if (guided) renderPose(rec.pose);
+  $('recbox').style.display = showRec && !guided ? '' : 'none';
+  if (showRec && !guided) {
+    const pct = rec.dur ? Math.min(100, 100 * rec.elapsed / rec.dur) : 100;
+    $('fill').style.width = pct + '%';
+    $('phase').textContent = rec.analyzing ? 'Auswertung läuft …' : rec.aborted ? 'Abgebrochen' : rec.countdown > 0 ? 'Gleich geht es los: Boot in Startlage bringen … ' + Math.ceil(rec.countdown) + ' s' : rec.done ? 'Aufnahme fertig' : rec.phase;
+    $('time').textContent = rec.dur ? Math.round(rec.elapsed) + ' s von ' + rec.dur + ' s' : '';
+    $('count').textContent = rec.n + ' Messwerte';
+    const cb = $('covbox');
+    if (rec.coverage) {
+      cb.style.display = '';
+      $('oct').innerHTML = rec.coverage.cells.map(c => `<div class="${c.n > 10 ? 'f' : ''}">${c.s.map(x => x > 0 ? '+' : '−').join('')}<br>${c.n}</div>`).join('');
+    } else cb.style.display = 'none';
+  }
+  const res = S.results[st.id];
+  $('resbox').style.display = res ? '' : ($('verdict').textContent.startsWith('Gespeichert') && st.kind === 'save' ? '' : 'none');
+  if (res) {
+    const v = res.verdict ? VERD[res.verdict] : null;
+    $('verdict').textContent = v ? v[0] : 'Ergebnis';
+    $('verdict').className = 'big ' + (v ? v[1] : '');
+    $('res').textContent = res.text;
+  }
+}
+
+const pp = a => post('/api/assistant/pose', { action: a }).then(r => { if (r.error) alert(r.error); });
+$('pReady').onclick = () => pp('ready');
+$('pNext').onclick = () => pp('next');
+$('pRedo').onclick = () => pp('redo');
+$('pBack').onclick = () => pp('back');
+$('pSkip').onclick = () => pp('skip');
+$('pFinish').onclick = () => pp('finish');
+
+function renderPose(po) {
+  $('ptitle').textContent = po.title;
+  $('ptext').textContent = po.text;
+  $('pneed').textContent = po.need;
+  $('psec').innerHTML = po.sectors.map((n, k) => `<div class="${n >= po.need ? 'f' : ''}"><i style="height:${Math.min(100, 100 * n / po.need)}%"></i><b>${k * 45}°</b></div>`).join('');
+  const ph = po.phase;
+  $('pReady').style.display = ph === 'wait' ? '' : 'none';
+  $('pNext').style.display = ph === 'done' ? '' : 'none';
+  $('pFinish').style.display = ph === 'finished' ? '' : 'none';
+  $('pRedo').style.display = ph === 'measure' || ph === 'done' ? '' : 'none';
+  $('pBack').style.display = po.i > 0 && ph !== 'finished' ? '' : 'none';
+  $('pSkip').style.display = po.optional && ph === 'wait' ? '' : 'none';
+  const stat = $('pstat');
+  if (ph === 'wait') { stat.textContent = 'Bring das Boot in die Lage (gelbes Modell) und drück «Bereit».'; stat.className = 'big'; }
+  else if (ph === 'measure') {
+    const ok = po.tilt_err != null && po.tilt_err <= po.tol;
+    stat.textContent = ok ? 'Neigung stimmt, jetzt langsam drehen … (' + po.tilt_err + '°)' : 'Neigung noch nicht richtig' + (po.tilt_err != null ? ' (' + po.tilt_err + '° daneben, erlaubt ' + po.tol + '°)' : '');
+    stat.className = 'big ' + (ok ? 'ok' : 'warn');
+  } else if (ph === 'done') { stat.textContent = '✔ Genug Daten in allen Richtungen. Weiter, wenn du bereit bist.'; stat.className = 'big ok'; }
+  else { stat.textContent = 'Alle Lagen gemessen. «Auswerten» startet die Berechnung.'; stat.className = 'big ok'; }
+  drawBoat(po);
+}
+
+// einfaches Drahtmodell (Boot): Koordinaten x rechts, y vorne, z oben
+const HULL = (() => {
+  const P = { a: [-.35, -1, 0], b: [.35, -1, 0], c: [.4, .3, 0], d: [0, 1, 0], e: [-.4, .3, 0], k0: [0, -.95, -.32], k1: [0, .85, -.2] };
+  return { P, E: [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'e'], ['e', 'a'], ['a', 'k0'], ['b', 'k0'], ['k0', 'k1'], ['c', 'k1'], ['e', 'k1'], ['d', 'k1']] };
+})();
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const nrm = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); };
+function frame(u, yawDeg) {                        // Welt-Achsen im Bootrahmen
+  u = nrm(u);
+  let f = [0, 1, 0]; const d = dot(f, u); f = [f[0] - d * u[0], f[1] - d * u[1], f[2] - d * u[2]];
+  if (Math.hypot(...f) < 0.2) f = [1, 0, 0];
+  f = nrm(f);
+  const a = (yawDeg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), k = crs(u, f);
+  const wy = f.map((x, i) => x * c + k[i] * s);    // um u gedreht
+  return { wx: crs(wy, u), wy, wz: u };
+}
+function proj(v, F) {
+  const x = dot(v, F.wx), y = dot(v, F.wy), z = dot(v, F.wz);
+  return [x * 0.9 + y * 0.45, z * 0.9 + y * 0.35];
+}
+function drawModel(g, u, yaw, color, dash, W, H) {
+  const F = frame(u, yaw), S = Math.min(W, H) * 0.38, cx = W / 2, cy = H / 2 + 8;
+  const P = n => { const q = proj(HULL.P[n], F); return [cx + q[0] * S, cy - q[1] * S]; };
+  g.strokeStyle = color; g.lineWidth = 2.5; g.setLineDash(dash);
+  HULL.E.forEach(([a, b]) => { const A = P(a), B = P(b); g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke(); });
+  g.setLineDash([]);
+  const bow = P('d'); g.fillStyle = '#ff5d5d'; g.beginPath(); g.arc(bow[0], bow[1], 5, 0, 7); g.fill();     // Bug rot
+  const o = proj([0, 0, 0], F), t = proj([0, 0, 0.9], F);                                                      // Pfeil «oben» des Boots
+  g.strokeStyle = color; g.beginPath(); g.moveTo(cx + o[0] * S, cy - o[1] * S); g.lineTo(cx + t[0] * S, cy - t[1] * S); g.stroke();
+}
+function drawBoat(po) {
+  const cv = $('cv'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#2b3644'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, H - 24); g.lineTo(W - 10, H - 24); g.stroke();   // «Boden»
+  const yaw = -(po.yaw || 0);               // Yaw des Referenzsensors zählt gegen den Uhrzeigersinn, das Modell dreht mit dem Kurs (im Uhrzeigersinn)
+  if (po.target_up) drawModel(g, po.target_up, yaw, '#f0b429', [6, 5], W, H);
+  if (po.cur_up) drawModel(g, po.cur_up, yaw, '#4da3ff', [], W, H);
+}
+
+async function poll() {
+  try { S = await (await fetch('/api/assistant/state')).json(); render(); } catch (e) { /* Server weg */ }
+  setTimeout(poll, 500);
+}
+loadPorts(); poll();
+</script>
+</body>
+</html>

@@ -37,6 +37,20 @@ GpsModule gps(Serial2);
 
 TaskHandle_t  hLightsTask = nullptr;
 
+// ===================================================================
+//  STARTZUSTAND UND FREIGABE  –  nach dem Einschalten ist alles AUS
+// ===================================================================
+//  - Motor (ESC) und Ruder-Servo bekommen KEIN Signal (Pins LOW), bis die Fernsteuerung da ist
+//    und der Gashebel mindestens THROTTLE_RELEASE_HOLD_MS lang ganz unten steht.
+//  - Fehlt das Funksignal spaeter, geht der Motor auf Ruhewert, das Ruder in die Mitte, und die
+//    Freigabe fuer den Motor ist wieder gesperrt (erneut Gashebel unten halten).
+//  - Pumpe und Lichter bleiben aus, bis ein gueltiges Funksignal da ist.
+#define THROTTLE_RELEASE_PCT      5.0f     // Gashebel hoechstens so hoch [%]
+#define THROTTLE_RELEASE_HOLD_MS  1000     // so lange muss er so stehen [ms]
+bool     outputsAttached = false;          // PWM fuer ESC und Servo ist eingerichtet
+bool     motorReleased   = false;          // Motor und Ruder folgen der Fernsteuerung
+uint32_t throttleLowSinceMs = 0;
+
 
 // ===================================================================
 //  LICHT-TASK  (laeuft auf Core 0, praezise periodisch)
@@ -65,9 +79,34 @@ void controllerTask(void* param) {
     rc.update();
     gps.update();
     imu.update();
-    actuators.setThrottle(rc.getChannel(ThrottleChannel));
-    actuators.setRudder(rc.getChannel(RudderChannel));
-    
+
+    // Motor und Ruder nur mit gueltigem Funksignal und nach der Freigabe (siehe oben)
+    if (!rc.hasSignal()) {
+        if (outputsAttached) {
+            actuators.stop();               // Motor Ruhewert, Ruder Mitte
+        }
+        motorReleased = false;
+        throttleLowSinceMs = 0;
+    } else if (!motorReleased) {
+        if (rc.getChannel(ThrottleChannel) <= THROTTLE_RELEASE_PCT) {
+            if (throttleLowSinceMs == 0) {
+                throttleLowSinceMs = millis();
+            }
+            if (millis() - throttleLowSinceMs >= THROTTLE_RELEASE_HOLD_MS) {
+                if (!outputsAttached) {
+                    actuators.begin();      // erst jetzt PWM einrichten: Motor Ruhewert, Ruder Mitte
+                    outputsAttached = true;
+                }
+                motorReleased = true;
+            }
+        } else {
+            throttleLowSinceMs = 0;         // Gashebel nicht unten: Freigabe wieder von vorn
+        }
+    } else {
+        actuators.setThrottle(rc.getChannel(ThrottleChannel));
+        actuators.setRudder(rc.getChannel(RudderChannel));
+    }
+
     
 
     vTaskDelayUntil(&lastWake, period);     // exakt alle TIC2_MS ms
@@ -79,6 +118,13 @@ void controllerTask(void* param) {
 //  SETUP
 // ===================================================================
 void setup() {
+  // ---- Sicherer Zustand, noch vor allem anderen ----
+  // PCA9685 (Lichter, Pumpe): Ausgaenge sperren (OE HIGH). Motor-ESC und Ruder-Servo: Pin fest LOW = kein Signal.
+  // Nicht angefasst: LTE-Modem (PWRKEY), GPS, SBUS.
+  pinMode(PCA_OE_PIN, OUTPUT);  digitalWrite(PCA_OE_PIN, HIGH);
+  pinMode(ESC_PIN, OUTPUT);     digitalWrite(ESC_PIN, LOW);
+  pinMode(SERVO_PIN, OUTPUT);   digitalWrite(SERVO_PIN, LOW);
+
   Serial.begin(115200);
   delay(300);
   Serial.println("\n\n======================================");
@@ -97,7 +143,7 @@ void setup() {
   lights.set_mode(0);                       // Startmodus: aus
   gps.begin(GPS_RX_PIN, GPS_TX_PIN);   // GPIO21 RX, GPIO22 TX (aus pins.h)
   rc.begin();
-  actuators.begin();
+  // actuators.begin() erst bei der Freigabe im controllerTask (Motor und Ruder bleiben bis dahin ohne Signal)
 
 
   if (!bmp.begin(0x76)) {
@@ -122,17 +168,13 @@ void setup() {
   }
 
 
+  // Das Boot beim Start etwa 1 s ruhig halten: dabei wird der Gyro-Bias gemessen.
+  // Kalibrierung (Magnetometer, Achsenlage, Deviation): lib/LSM9DS1Sensor/LSM9DS1Calibration.h
   if (!imu.begin(BUS1_SDA, BUS1_SCL)) {   // GPIO23, GPIO19
     Serial.println("  LSM9DS1  : FAIL");
   }else {
-    Serial.println("  LSM9DS1  : OK");
+    Serial.printf("  LSM9DS1  : OK (Gyro-Bias %s)\n", imu.gyroBiasMeasured() ? "gemessen" : "Ersatzwert, Boot war nicht ruhig");
   }
-  
-  imu.loadMagOffset(161, 863, -2953);  // fixe Hard-Iron-Offsets
-
-  //imu.calibrateMag(120);
-
-  //calibrateMag(120);   // max. 60s, danach Abbruch
   // Licht-Task auf Core 0 starten (dort liegt die Bus2-Peripherie)
   xTaskCreatePinnedToCore(
     lightsTask,      // Task-Funktion
@@ -168,7 +210,8 @@ void loop() {
     Serial.printf("  Throttle: %.1f %%\n", rc.getChannel(ThrottleChannel));
     Serial.printf("  Rudder:   %.1f %%\n", rc.getChannel(RudderChannel));
     Serial.printf("  Signal: %d %%\n", rc.hasSignal());
-    Serial.printf(" iMU: %.1f °, %.1f °, %.1f °, %.1f °\n", imu.getRoll(), imu.getPitch(), imu.getHeading(), imu.getHeadingFlat());
+    Serial.printf(" iMU: Roll %.1f °, Pitch %.1f °, Kurs %.1f ° (nur Magnet %.1f °)%s\n", imu.getRoll(), imu.getPitch(), imu.getHeading(), imu.getHeadingMag(),
+                  imu.isMagDisturbed() ? "  Magnetfeld gestoert" : "");
     Serial.printf("  Mag: %.3f, %.3f, %.3f\n", imu.getMagX(), imu.getMagY(), imu.getMagZ());
     Serial.printf("  Accel: %.3f, %.3f, %.3f\n", imu.getAccelX(), imu.getAccelY(), imu.getAccelZ());
     Serial.printf("  Gyro:  %.3f, %.3f, %.3f\n", imu.getGyroX(), imu.getGyroY(), imu.getGyroZ());
@@ -185,17 +228,25 @@ void loop() {
     
     Serial.println("--------------------------------------------------");
 
-    if(rc.getChannel(8) > 0.0f) {
-      pump.off();
-    } else {
-      pump.on();
-    }
+    // Pumpe und Lichter folgen den Schaltern der Fernsteuerung nur mit gueltigem Funksignal.
+    // Ohne Signal (auch direkt nach dem Einschalten) bleiben sie aus.
+    if (rc.hasSignal()) {
+      if(rc.getChannel(8) > 0.0f) {
+        pump.off();
+      } else {
+        pump.on();
+      }
 
-    if(rc.getChannel(9) > 0.0f) {
-      lights.set_mode(0);
+      if(rc.getChannel(9) > 0.0f) {
+        lights.set_mode(0);
+      } else {
+        lights.set_mode(3);
+      }
     } else {
-      lights.set_mode(3);
+      pump.off();
+      lights.set_mode(0);
     }
+    Serial.printf("  Motor: %s\n", motorReleased ? "freigegeben" : "gesperrt (Funk und Gashebel unten abwarten)");
 
   delay(1000);
 }

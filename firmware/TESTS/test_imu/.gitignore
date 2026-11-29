@@ -1,0 +1,4 @@
+rec_*.csv
+selftest.csv
+__pycache__/
+.pio/

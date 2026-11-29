@@ -86,7 +86,8 @@ Vertrag: schnittstelle **6c**.
 - ☐ Tempo auf Gas abbilden. Das Dashboard nimmt **14 km/h bei 100 % Gas an, das ist nicht gemessen**; messen und als Parameter `topSpeed` einführen (schnittstelle 13 Punkt 2).
 - ☐ Die stärkere Begrenzung von `cruiseSpeed` und `maxThrottle` gilt.
 - ☐ Regler (Tempo, Kurs, Gierrate, Bahn, Ruder, Gas, Annäherung, Filter, Strombegrenzung): Entwurf in `docs/regler.md`; Standardwerte und Platzhalter-Boot im Dashboard sind **nicht gemessen**. Das Boot zeichnet Sprungtests auf und lädt den Verlauf danach auf `mfos/<id>/tune`.
-- ☐ Kompass: M8N (u-blox) und LSM9DS1; Lage (Roll/Pitch) aus dem LSM9DS1.
+- ◐ **Startzustand: alles aus** (29.11., in `firmware/firmware/src/MAIN/main.cpp`, nicht gebaut, nicht am Boot geprüft): Gleich am Anfang von `setup()` sind PCA9685-Ausgänge gesperrt, ESC und Servo ohne Signal. Der Motor wird erst freigegeben, wenn Funk da ist und der Gashebel 1 s unten steht. Ohne Funksignal gehen Motor auf Ruhewert, Ruder in die Mitte, Pumpe und Lichter aus, und die Freigabe ist wieder gesperrt. **Noch offen:** die Sicherheitslogik der Schnittstelle (scharf, NOT-AUS, Verbindungsverlust über LTE) fehlt weiterhin.
+- ◐ Kompass: M8N (u-blox) und LSM9DS1; Lage (Roll/Pitch) aus dem LSM9DS1. **LSM9DS1: kalibriert und in der Hauptfirmware eingebaut (29.11.), Firmware nicht gebaut, nicht am Boot geprüft.** Kurs aus Gyro und Magnetometer mit Deviationstabelle, Genauigkeit im Test etwa 3 bis 4°, Roll/Pitch rund 1°. Wie es kalibriert wurde und was dabei gefunden wurde: `docs/sensor-kalibrierung.md`. **Offen:** Kurs bei Motorstrom unter Wasser prüfen, M8N. **Idee:** GPS-Kurs (Kurs über Grund) bei Tempo und Geradeausfahrt zusätzlich einrechnen, als Plausibilitätsprüfung, für die Bahnregelung und evtl. zum langsamen Nachführen des Kompass-Versatzes. Entwurf und Gefahren (Abdrift, Verzögerung): `docs/sensor-kalibrierung.md`, Abschnitt «Kurs aus dem GPS dazunehmen». Nicht gebaut.
 
 ## 7. Hardware offen oder nicht geprüft
 

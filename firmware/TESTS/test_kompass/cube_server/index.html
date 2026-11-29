@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor Würfel</title>
+<style>
+  :root { --bg:#0f1218; --fg:#e6e9ef; --muted:#8b93a3; --card:#181d27; --line:#2c3340; --accent:#4f9dff; --ok:#3ecf8e; --bad:#ff6b6b; --north:#ff6b6b; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f2f4f8; --fg:#161a22; --muted:#5d6676; --card:#ffffff; --line:#d9dee7; } }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; overflow:hidden; }
+  canvas#scene { display:block; }
+  #panel { position:fixed; left:16px; top:16px; width:min(330px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto;
+           background:var(--card); border-radius:12px; padding:14px 16px; box-sizing:border-box; box-shadow:0 2px 14px rgba(0,0,0,.3); }
+  h2 { font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:16px 0 8px; font-weight:600; }
+  h2:first-child { margin-top:0; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:5px 0; }
+  .row > label, .k { color:var(--muted); }
+  .val { font-variant-numeric:tabular-nums; text-align:right; }
+  select, button, input[type=number] { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
+  select { flex:1; min-width:0; }
+  input[type=number] { width:64px; }
+  button { cursor:pointer; }
+  button:disabled, select:disabled { opacity:.5; cursor:default; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; width:100%; margin-top:8px; padding:8px; }
+  button.primary.on { background:var(--bad); border-color:var(--bad); }
+  .two { display:flex; gap:8px; } .two button { flex:1; }
+  #status { font-size:12px; color:var(--muted); margin-top:8px; line-height:1.35; word-break:break-word; }
+  #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
+  input[type=range] { flex:1; }
+  .chk { display:flex; gap:12px; flex-wrap:wrap; }
+  .chk label { color:var(--fg); display:flex; gap:5px; align-items:center; }
+  .hint { font-size:12px; color:var(--muted); line-height:1.4; margin:6px 0; }
+  .grid3 { display:grid; grid-template-columns:auto 1fr 1fr 1fr; gap:3px 10px; align-items:baseline; }
+  .grid3 .val { font-size:13px; }
+  #compassBox { display:flex; align-items:center; gap:14px; }
+  #hdg { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #hdgSub { font-size:12px; color:var(--muted); }
+  details summary { cursor:pointer; color:var(--muted); font-size:11px; letter-spacing:.07em; text-transform:uppercase; font-weight:600; margin-top:16px; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h2>Verbindung</h2>
+  <div class="row"><label for="port">Port</label><select id="port"></select><button id="refresh" title="Ports neu einlesen">↻</button></div>
+  <div class="row"><label for="baud">Baud</label>
+    <select id="baud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>230400</option><option>460800</option><option selected>921600</option></select></div>
+  <div class="row"><label for="demo">Demo-Modus (ohne Sensor)</label><input type="checkbox" id="demo"></div>
+  <button id="connect" class="primary">Verbinden</button>
+  <div id="status">verbinde mit Server …</div>
+
+  <h2>Richtung (Fusion)</h2>
+  <div id="compassBox">
+    <canvas id="compass" width="120" height="120"></canvas>
+    <div><div id="hdg">–</div><div id="hdgSub">Norden = Blickrichtung beim Knopfdruck</div></div>
+  </div>
+  <button id="northBtn" class="primary">Blick jetzt nach Norden</button>
+  <div class="hint" id="northInfo">Norden noch nicht gesetzt: die Richtung kommt vorerst aus dem Magnetometer (absolut, aber ungenau).</div>
+  <div class="row"><label for="facing" title="Welche Sensorachse in deine Blickrichtung zeigt">Blickrichtung = Achse</label>
+    <select id="facing"><option value="+Y">+Y (vom USB-C weg)</option><option value="-Y">−Y (USB-C-Seite)</option><option value="+X">+X (rechts)</option><option value="-X">−X (links)</option></select></div>
+  <div class="row"><label for="magInf" title="Wie stark das Magnetometer die langsame Drift des Sensors korrigiert">Magnet-Korrektur</label>
+    <select id="magInf"><option value="off">aus</option><option value="weak">schwach (2 min)</option><option value="mid">mittel (45 s)</option><option value="strong">stark (15 s)</option></select></div>
+  <div class="row"><label for="decl" title="Nur vor dem Setzen von Norden: Abweichung zwischen magnetischem und geografischem Norden">Missweisung (°, Ost +)</label><input type="number" id="decl" step="0.1" value="0"></div>
+  <div class="row"><label for="yawSrc">Würfel-Yaw aus</label>
+    <select id="yawSrc"><option value="compass">Fusion (Norden)</option><option value="sensor">Sensor-Yaw (relativ)</option></select></div>
+  <div class="row"><span class="k">Heading relativ (Sensor)</span><span class="val" id="hrel">–</span></div>
+  <div class="row"><span class="k">Heading Magnetometer</span><span class="val" id="hmag">–</span></div>
+
+  <h2>Messwerte</h2>
+  <div class="grid3">
+    <span class="k"></span><span class="k val">X</span><span class="k val">Y</span><span class="k val">Z</span>
+    <span class="k">Beschl. g</span><span class="val" id="ax">–</span><span class="val" id="ay">–</span><span class="val" id="az">–</span>
+    <span class="k">Gyro °/s</span><span class="val" id="gx">–</span><span class="val" id="gy">–</span><span class="val" id="gz">–</span>
+    <span class="k">Winkel °</span><span class="val" id="roll">–</span><span class="val" id="pitch">–</span><span class="val" id="yaw">–</span>
+    <span class="k">Magnet mG</span><span class="val" id="mx">–</span><span class="val" id="my">–</span><span class="val" id="mz">–</span>
+  </div>
+  <div class="hint" style="margin-bottom:2px">Winkel = Roll (X), Pitch (Y), Yaw (Z)</div>
+  <div class="row"><span class="k">|Beschleunigung|</span><span class="val" id="amag">–</span></div>
+  <div class="row"><span class="k">|Magnetfeld|</span><span class="val" id="mmag">–</span></div>
+  <div class="row"><span class="k" title="Beim Drehen sollte der Betrag fast konstant bleiben">Streuung |B|</span><span class="val" id="mspread">–</span><button id="mreset" title="zurücksetzen">↺</button></div>
+  <div class="row"><span class="k">Quaternion</span><span class="val" id="quat">–</span></div>
+  <div class="row"><span class="k">Temperatur</span><span class="val" id="temp">–</span></div>
+  <div class="row"><span class="k">Akku</span><span class="val" id="batt">–</span></div>
+  <div class="row"><span class="k">Datenrate</span><span class="val" id="hz">–</span></div>
+
+  <h2>Kompass kalibrieren</h2>
+  <div class="two"><button id="bcStart">Aufnahme starten</button><button id="bcStop" disabled>Auswerten</button></div>
+  <div class="hint" id="bcInfo">Aufnahme starten, dann den Sensor ca. 30 s in alle Richtungen drehen (jede Achse mehrfach, auch kopfüber und schräg), danach „Auswerten“. Das bestimmt den Versatz und die Achsenzuordnung des Magnetometers.</div>
+  <div class="row"><span class="k">Kalibrierung</span><span class="val" id="bcState">keine</span><button id="bcReset" title="Kalibrierung löschen">↺</button></div>
+
+  <h2>Sensor</h2>
+  <div class="row"><label for="rate">Abtastrate</label>
+    <select id="rate"><option value="5">5 Hz</option><option value="6">10 Hz (Standard)</option><option value="7">20 Hz</option><option value="8">50 Hz</option><option value="9">100 Hz</option><option value="10">200 Hz</option></select>
+    <button id="setRate">Setzen</button></div>
+  <div class="row"><label for="saveRate">dauerhaft im Sensor speichern</label><input type="checkbox" id="saveRate"></div>
+  <div class="two"><button id="calStart">Sensor-intern kalib.</button><button id="calStop" disabled>Fertig</button></div>
+  <div class="hint">Optional: interne Kalibrierung des Sensors. Meist reicht die Kalibrierung oben.</div>
+  <div class="hint" id="cmdMsg"></div>
+
+  <details>
+    <summary>Darstellung</summary>
+    <div class="row"><label for="smooth">Glättung</label><input type="range" id="smooth" min="0" max="0.9" step="0.05" value="0.65"></div>
+    <div class="row"><label>Achsen umkehren</label></div>
+    <div class="chk">
+      <label><input type="checkbox" id="invRoll">Roll</label>
+      <label><input type="checkbox" id="invPitch">Pitch</label>
+      <label><input type="checkbox" id="invYaw">Yaw</label>
+    </div>
+    <div class="row"><label>Maße mm (X / Y / Z)</label></div>
+    <div class="row">
+      <input type="number" id="dx" min="1" step="0.5"><input type="number" id="dy" min="1" step="0.5"><input type="number" id="dz" min="1" step="0.5">
+    </div>
+    <div class="hint">Die Länge je Sensorachse (X rot, Y grün, Z blau) kannst du hier an dein Gehäuse anpassen.</div>
+    <button id="zero" class="primary">Sensor-Yaw nullen</button>
+  </details>
+</div>
+
+<canvas id="scene"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
+const fmt = (v, n = 2) => (v === undefined || v === null || isNaN(v)) ? '–' : v.toFixed(n);
+
+/* ---------- Einstellungen (nur lokal im Browser) ---------- */
+const view = { smooth: 0.65, invRoll: false, invPitch: false, invYaw: false, dx: 23.5, dy: 32.5, dz: 11.6, yawSrc: 'compass', decl: 0 };
+try { Object.assign(view, JSON.parse(localStorage.getItem('view2') || '{}')); } catch (e) {}
+function saveView() { try { localStorage.setItem('view2',JSON.stringify(view)); } catch (e) {} }
+
+/* ---------- 3D-Szene ---------- */
+const canvas = $('scene');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(6, 5.5, 9);
+camera.lookAt(0, 0, 0);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(3, 6, 4);
+scene.add(sun);
+const grid = new THREE.GridHelper(9, 18, 0x556070, 0x2c3340);
+grid.position.y = -1.5;
+scene.add(grid);
+
+function label(text, color = '#ffffff', size = 0.7) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.font = 'bold 84px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = color;
+  x.fillText(text, 64, 68);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  s.scale.set(size, size, 1);
+  return s;
+}
+// Boden-Kompass: der rote Pfeil zeigt zum Norden, relativ zum Sensor (Norden = -Z, Osten = +X, wenn der Sensor nach Norden zeigt)
+const compass3d = new THREE.Group();
+compass3d.position.y = -1.5;
+compass3d.visible = false;
+scene.add(compass3d);
+const ring = new THREE.Mesh(new THREE.RingGeometry(3.4, 3.46, 96), new THREE.MeshBasicMaterial({ color: 0x8b93a3, side: THREE.DoubleSide }));
+ring.rotation.x = -Math.PI / 2;
+compass3d.add(ring);
+{
+  const pts = [];
+  for (let a = 0; a < 360; a += 15) {
+    const r0 = a % 90 ? 3.25 : 3.1, t = rad(a);
+    pts.push(new THREE.Vector3(Math.sin(t) * r0, 0, -Math.cos(t) * r0), new THREE.Vector3(Math.sin(t) * 3.4, 0, -Math.cos(t) * 3.4));
+  }
+  compass3d.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x8b93a3 })));
+}
+compass3d.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0.01, 0), 3.2, 0xff6b6b, 0.7, 0.45));
+[['N', 0, -4.1, '#ff6b6b'], ['O', 4.1, 0, '#8b93a3'], ['S', 0, 4.1, '#8b93a3'], ['W', -4.1, 0, '#8b93a3']].forEach(([t, x, z, c]) => {
+  const sp = label(t, c, 0.8); sp.position.set(x, 0.05, z); compass3d.add(sp);
+});
+
+// Sensor-Koordinaten (X rechts, Y vorne, Z oben, rechtshaendig) -> three.js (X rechts, Y oben, Z zum Betrachter)
+const basis = new THREE.Group();
+basis.matrixAutoUpdate = false;
+basis.matrix.set(1, 0, 0, 0,
+                 0, 0, 1, 0,
+                 0, -1, 0, 0,
+                 0, 0, 0, 1);
+scene.add(basis);
+
+// Gehaeuse nach Herstellerfoto: schwarzer Korpus, blaue Deckplatte, Ring + gruene LED oben, USB-C an der -Y-Seite
+const cube = new THREE.Group();
+cube.rotation.order = 'ZYX'; // Reihenfolge laut Hersteller: Z -> Y -> X
+basis.add(cube);
+cube.add(new THREE.AxesHelper(2.2));
+[['X', 2.4, 0, 0, '#ff6b6b'], ['Y', 0, 2.4, 0, '#3ecf8e'], ['Z', 0, 0, 2.4, '#4f9dff']].forEach(([t, x, y, z, c]) => {
+  const sp = label(t, c, 0.5); sp.position.set(x, y, z); cube.add(sp);
+});
+function roundedShape(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+function textPlane(text, w, h) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256 * h / w;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.font = 'bold ' + Math.round(c.height * 0.7) + 'px system-ui';
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, c.width / 2, c.height / 2);
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+}
+let device = null;
+function buildBox() {
+  const f = 0.08, W = view.dx * f, L = view.dy * f, H = view.dz * f; // 1 mm = 0.08 Einheiten
+  if (device) { cube.remove(device); device.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  device = new THREE.Group();
+  const bev = H * 0.14, r = Math.min(W, L) * 0.16, d = H - 2 * bev;
+  const body = new THREE.ExtrudeGeometry(roundedShape(W - 2 * bev, L - 2 * bev, r),
+    { depth: d, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 10 });
+  body.translate(0, 0, -d / 2);
+  device.add(new THREE.Mesh(body, new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.55 })));
+  const top = H / 2;
+  const plate = new THREE.Mesh(new THREE.ShapeGeometry(roundedShape(W * 0.84, L * 0.84, r * 0.7)),
+    new THREE.MeshStandardMaterial({ color: 0x1f7bd8, roughness: 0.4 }));
+  plate.position.z = top + 0.004; device.add(plate);
+  const ringM = new THREE.Mesh(new THREE.RingGeometry(W * 0.09, W * 0.12, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  ringM.position.set(0, L * 0.14, top + 0.008); device.add(ringM);
+  const led = new THREE.Mesh(new THREE.CircleGeometry(W * 0.045, 16), new THREE.MeshBasicMaterial({ color: 0x3ecf8e }));
+  led.position.set(0, -L * 0.1, top + 0.008); device.add(led);
+  const tp = textPlane('WT9011DCL', W * 0.62, W * 0.1);
+  tp.position.set(0, L * 0.33, top + 0.008); device.add(tp);
+  const usb = new THREE.Mesh(new THREE.BoxGeometry(W * 0.4, 0.06, H * 0.45), new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.6, roughness: 0.4 }));
+  usb.position.set(0, -L / 2, 0); device.add(usb);
+  cube.add(device);
+}
+buildBox();
+
+/* ---------- Zustand ---------- */
+let target = { roll: 0, pitch: 0, yaw: 0 }, cur = { roll: 0, pitch: 0, yaw: 0 };
+let mag = null, heading = null, hdgSmooth = null;
+let fusedYaw = null, magHeading = null, relHeading = null;
+let yawOffset = 0, lastData = 0, count = 0, connected = false, mode = 'off', userEdited = false;
+let magMin = Infinity, magMax = 0;
+const MGK = 2000 / 32768; // Rohwert -> mG, wenn der Messbereich +-2 Gauss betraegt (Angabe aus Haendlerlisten, nicht geprueft)
+function resetSpread() { magMin = Infinity; magMax = 0; $('mspread').textContent = '–'; }
+function updateSpread(b) {
+  magMin = Math.min(magMin, b); magMax = Math.max(magMax, b);
+  const pct = (magMax - magMin) / ((magMax + magMin) / 2) * 100;
+  $('mspread').textContent = `${magMin.toFixed(0)}–${magMax.toFixed(0)} mG (${pct.toFixed(0)} % ${pct < 10 ? 'gut' : pct < 20 ? 'mäßig' : 'schlecht'})`;
+}
+
+/* ---------- Kompass ---------- */
+// h = Ry(pitch)*Rx(roll)*m, Heading = atan2(-hx, hy)  (Sensor: X rechts, Y vorne, Z oben)
+function compassHeading(m, roll, pitch) {
+  const r = rad(roll), p = rad(pitch);
+  const y1 = m.y * Math.cos(r) - m.z * Math.sin(r), z1 = m.y * Math.sin(r) + m.z * Math.cos(r);
+  const hx = m.x * Math.cos(p) + z1 * Math.sin(p);
+  return (deg(Math.atan2(-hx, y1)) + 360) % 360;
+}
+function drawCompass(h) {
+  const c = $('compass'), x = c.getContext('2d'), W = c.width, R = W / 2 - 6;
+  const css = getComputedStyle(document.documentElement);
+  const fg = css.getPropertyValue('--fg').trim(), muted = css.getPropertyValue('--muted').trim(), north = css.getPropertyValue('--north').trim();
+  x.clearRect(0, 0, W, W);
+  x.save(); x.translate(W / 2, W / 2);
+  x.rotate(-rad(h || 0));
+  x.strokeStyle = muted; x.lineWidth = 1.5;
+  x.beginPath(); x.arc(0, 0, R, 0, 2 * Math.PI); x.stroke();
+  for (let a = 0; a < 360; a += 30) {
+    x.save(); x.rotate(rad(a)); x.beginPath(); x.moveTo(0, -R); x.lineTo(0, -R + (a % 90 ? 4 : 8)); x.stroke(); x.restore();
+  }
+  x.font = 'bold 14px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  [['N', 0], ['O', 90], ['S', 180], ['W', 270]].forEach(([t, a]) => {
+    x.save(); x.rotate(rad(a)); x.translate(0, -(R - 20)); x.fillStyle = t === 'N' ? north : fg; x.fillText(t, 0, 0); x.restore();
+  });
+  x.restore();
+  x.fillStyle = fg; // feste Marke = Blickrichtung des Sensors (+Y)
+  x.beginPath(); x.moveTo(W / 2, 2); x.lineTo(W / 2 - 6, 14); x.lineTo(W / 2 + 6, 14); x.closePath(); x.fill();
+}
+drawCompass(null);
+
+/* ---------- Magnetometer-Kalibrierung im Browser ---------- */
+// Ergebnis: Versatz (Hard-Iron), Skalierung, Achsenzuordnung (Permutation + Vorzeichen). Alles wird aus einer Drehung bestimmt:
+// Fuer die richtige Zuordnung bleibt der Winkel zwischen Magnetfeld und Schwerkraft (Inklination) konstant.
+const CAL0 = { off: [0, 0, 0], scale: [1, 1, 1], perm: [0, 1, 2], sign: [1, 1, 1], std: null, ok: false };
+let cal = { ...CAL0 };
+try { const c = JSON.parse(localStorage.getItem('magcal') || 'null'); if (c && c.ok) cal = c; } catch (e) {}
+function applyCal(m) {
+  const v = [m.x, m.y, m.z].map((x, i) => (x - cal.off[i]) * cal.scale[i]);
+  return { x: cal.sign[0] * v[cal.perm[0]], y: cal.sign[1] * v[cal.perm[1]], z: cal.sign[2] * v[cal.perm[2]] };
+}
+let rec = null;
+function calText() { $('bcState').textContent = cal.ok ? (cal.std != null ? `aktiv (Abweichung ${cal.std.toFixed(1)}°)` : 'aktiv') : 'keine'; }
+calText();
+const PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+function gBody(roll, pitch) { const r = rad(roll), p = rad(pitch); return [-Math.sin(p), Math.cos(p) * Math.sin(r), Math.cos(p) * Math.cos(r)]; }
+function evaluate(S, c) { // {std: Streuung des Winkels Feld/Schwerkraft in Grad, mean: mittlerer Cosinus}
+  const d = S.map(s => {
+    const v = s.m.map((x, i) => (x - c.off[i]) * c.scale[i]);
+    const m = [c.sign[0] * v[c.perm[0]], c.sign[1] * v[c.perm[1]], c.sign[2] * v[c.perm[2]]], g = gBody(s.roll, s.pitch);
+    return (m[0] * g[0] + m[1] * g[1] + m[2] * g[2]) / (Math.hypot(m[0], m[1], m[2]) || 1);
+  });
+  const ang = d.map(x => deg(Math.acos(Math.max(-1, Math.min(1, x)))));
+  const mean = ang.reduce((a, b) => a + b, 0) / ang.length;
+  return { std: Math.sqrt(ang.reduce((a, b) => a + (b - mean) ** 2, 0) / ang.length), mean: d.reduce((a, b) => a + b, 0) / d.length };
+}
+function calibrate(S) { // -> {ok, text}
+  if (S.length < 150) return { ok: false, text: `Zu wenige Messpunkte (${S.length}). Bitte länger und in alle Richtungen drehen.` };
+  const cov = coverage(S);
+  if (cov < 6) return { ok: false, text: `Zu wenig Kippen: nur ${cov} von 8 Lagen abgedeckt (mind. 6). Bitte auch kopfüber und auf alle Seiten kippen und nochmal aufnehmen.` };
+  const mn = [0, 1, 2].map(i => Math.min(...S.map(s => s.m[i]))), mx = [0, 1, 2].map(i => Math.max(...S.map(s => s.m[i])));
+  const half = mn.map((a, i) => (mx[i] - a) / 2), avg = half.reduce((a, b) => a + b, 0) / 3;
+  if (half.some(h => h < avg * 0.4)) return { ok: false, text: 'Eine Achse wurde kaum bewegt. Bitte jede Achse mehrfach voll drehen und nochmal aufnehmen.' };
+  const base = { off: mn.map((a, i) => (a + mx[i]) / 2), scale: half.map(h => avg / h) };
+  const cands = [];
+  for (const perm of PERMS) for (let b = 0; b < 8; b++) {
+    const c = { ...base, perm, sign: [b & 1 ? -1 : 1, b & 2 ? -1 : 1, b & 4 ? -1 : 1] };
+    const e = evaluate(S, c);
+    if (e.mean < 0) cands.push({ c, std: e.std }); // Erdfeld zeigt auf der Nordhalbkugel nach unten
+  }
+  cands.sort((a, b) => a.std - b.std);
+  const best = cands[0], second = cands[1];
+  cal = { ...best.c, std: best.std, ok: true };
+  try { localStorage.setItem('magcal', JSON.stringify(cal)); } catch (e) {}
+  const sure = second.std > best.std * 1.3;
+  return { ok: true, text: `Fertig: Abweichung ${best.std.toFixed(1)}° (${best.std < 6 ? 'gut' : best.std < 12 ? 'mäßig' : 'schlecht'}), Achsenzuordnung ${sure ? 'eindeutig' : 'unsicher – bitte nochmal mit mehr Drehungen und Kippen'}.` };
+}
+function coverage(S) { // wie viele der 8 Lagen (Vorzeichen der Schwerkraft je Achse) wurden angefahren
+  const bins = new Array(8).fill(0);
+  S.forEach(s => { const g = gBody(s.roll, s.pitch); bins[(g[0] > 0 ? 1 : 0) + (g[1] > 0 ? 2 : 0) + (g[2] > 0 ? 4 : 0)]++; });
+  return bins.filter(n => n >= 8).length;
+}
+function recProgress() {
+  const sp = [0, 1, 2].map(i => Math.round(Math.max(...rec.map(s => s.m[i])) - Math.min(...rec.map(s => s.m[i]))));
+  $('bcInfo').textContent = `Aufnahme: ${rec.length} Punkte, Lagen ${coverage(rec)}/8 (mind. 6 nötig, dafür auch kopfüber und auf alle Seiten kippen), Spanne X/Y/Z: ${sp.join(' / ')}.`;
+}
+$('bcStart').onclick = () => { rec = []; $('bcStart').disabled = true; $('bcStop').disabled = false; $('bcInfo').textContent = 'Aufnahme läuft … bitte drehen.'; };
+$('bcStop').onclick = () => {
+  const S = rec || []; rec = null;
+  $('bcStart').disabled = false; $('bcStop').disabled = true;
+  const r = calibrate(S);
+  $('bcInfo').textContent = r.text; calText(); resetSpread();
+  if (r.ok) post('/api/calibration', cal);
+};
+$('bcReset').onclick = () => { cal = { ...CAL0 }; try { localStorage.removeItem('magcal'); } catch (e) {} calText(); $('bcInfo').textContent = 'Kalibrierung gelöscht.'; post('/api/calibration', { reset: true }); };
+
+/* ---------- Eingaben ---------- */
+$('smooth').value = view.smooth; $('decl').value = view.decl; $('yawSrc').value = view.yawSrc;
+$('dx').value = view.dx; $('dy').value = view.dy; $('dz').value = view.dz;
+['invRoll', 'invPitch', 'invYaw'].forEach(k => { $(k).checked = view[k]; $(k).onchange = e => { view[k] = e.target.checked; saveView(); }; });
+$('smooth').oninput = e => { view.smooth = +e.target.value; saveView(); };
+$('decl').oninput = e => { const v = +e.target.value || 0; view.decl = v; saveView(); post('/api/fusion', { decl: Math.max(-180, Math.min(180, v)) }); };
+$('facing').onchange = e => post('/api/fusion', { facing: e.target.value });
+$('magInf').onchange = e => post('/api/fusion', { mag: e.target.value });
+$('northBtn').onclick = async () => {
+  const { ok, j } = await post('/api/north', {});
+  if (!ok) $('northInfo').textContent = j.error || 'Fehler';
+};
+function renderFusion(f) {
+  if (document.activeElement !== $('facing')) $('facing').value = f.facing;
+  if (document.activeElement !== $('magInf')) $('magInf').value = f.mag;
+  if (document.activeElement !== $('decl')) $('decl').value = f.decl;
+  $('northInfo').textContent = f.north_set
+    ? `Norden gesetzt um ${new Date(f.north_time * 1000).toLocaleTimeString()}. Die Richtung folgt jetzt der Drehung des Sensors, das Magnetometer korrigiert nur langsam die Drift.`
+    : 'Norden noch nicht gesetzt: die Richtung kommt vorerst aus dem Magnetometer (absolut, aber ungenau).';
+}
+function syncCal(c) {
+  if (c && c.ok) { cal = c; try { localStorage.setItem('magcal', JSON.stringify(cal)); } catch (e) {} calText(); }
+  else if (cal.ok) post('/api/calibration', cal);
+}
+$('yawSrc').onchange = e => { view.yawSrc = e.target.value; saveView(); };
+['dx', 'dy', 'dz'].forEach(k => $(k).oninput = e => { const v = +e.target.value; if (v > 0) { view[k] = v; saveView(); buildBox(); } });
+$('zero').onclick = () => { yawOffset = target.yaw; };
+
+/* ---------- Verbindung ---------- */
+function setMsg(t, bad) { const s = $('status'); s.textContent = t; s.className = bad ? 'bad' : ''; }
+function renderStatus(s) {
+  connected = s.mode !== 'off'; mode = s.mode;
+  const st = $('status');
+  st.textContent = s.status;
+  st.className = s.ok ? 'ok' : (connected ? 'bad' : '');
+  const b = $('connect');
+  b.textContent = connected ? 'Trennen' : 'Verbinden';
+  b.classList.toggle('on', connected);
+  ['port', 'baud', 'demo', 'refresh'].forEach(id => $(id).disabled = connected);
+  ['setRate', 'calStart', 'calStop'].forEach(id => $(id).disabled = s.mode !== 'serial');
+  if (!userEdited || connected) {
+    if (s.baud) $('baud').value = String(s.baud);
+    if (s.mode === 'demo') $('demo').checked = true;
+    if (s.port && [...$('port').options].some(o => o.value === s.port)) $('port').value = s.port;
+  }
+}
+async function loadPorts() {
+  try {
+    const r = await (await fetch('/api/ports')).json();
+    const sel = $('port'), prev = sel.value || r.state.port;
+    sel.innerHTML = '';
+    if (!r.ports.length) sel.add(new Option('keine Ports gefunden', ''));
+    r.ports.forEach(p => sel.add(new Option(`${p.device} – ${p.description}`, p.device)));
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+    renderStatus(r.state);
+    if (r.fusion) renderFusion(r.fusion);
+    syncCal(r.cal);
+  } catch (e) { setMsg('Server nicht erreichbar', true); }
+}
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, j };
+}
+$('connect').onclick = async () => {
+  const m = connected ? 'off' : ($('demo').checked ? 'demo' : 'serial');
+  const { ok, j } = await post('/api/connect', { mode: m, port: $('port').value, baud: +$('baud').value });
+  if (!ok) setMsg(j.error || 'Fehler', true);
+};
+$('refresh').onclick = loadPorts;
+['port', 'baud'].forEach(id => $(id).addEventListener('change', () => { userEdited = true; }));
+$('demo').onchange = () => { $('port').disabled = $('baud').disabled = $('demo').checked; userEdited = true; };
+
+async function cmd(body, okText) {
+  const { ok, j } = await post('/api/cmd', body);
+  $('cmdMsg').textContent = ok ? okText : (j.error || 'Fehler');
+}
+$('setRate').onclick = () => cmd({ action: 'rate', code: +$('rate').value, save: $('saveRate').checked }, 'Rate gesendet – die Datenrate unten zeigt, was ankommt.');
+$('calStart').onclick = async () => { resetSpread(); await cmd({ action: 'magcal', phase: 'start' }, 'Kalibrierung läuft: Sensor in alle Richtungen drehen, dann „Fertig“.'); $('calStop').disabled = mode !== 'serial'; };
+$('calStop').onclick = () => { resetSpread(); cmd({ action: 'magcal', phase: 'stop' }, 'Kalibrierung beendet und gespeichert. Jetzt Streuung prüfen: Sensor erneut drehen.'); };
+$('mreset').onclick = resetSpread;
+
+/* ---------- WebSocket ---------- */
+function openSocket() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onclose = () => { setMsg('Server getrennt, neuer Versuch …', true); setTimeout(() => { openSocket(); loadPorts(); }, 1500); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    switch (m.type) {
+      case 'status': renderStatus(m); break;
+      case 'data':
+        target = m; lastData = performance.now(); count++;
+        if (m.hdg !== undefined) { heading = m.hdg; fusedYaw = m.yaw_f; relHeading = m.hdg_rel; if (m.hdg_mag !== null) magHeading = m.hdg_mag; }
+        ['ax', 'ay', 'az'].forEach(k => $(k).textContent = fmt(m[k], 3));
+        ['gx', 'gy', 'gz'].forEach(k => $(k).textContent = fmt(m[k], 1));
+        $('amag').textContent = fmt(Math.hypot(m.ax, m.ay, m.az), 3) + ' g';
+        break;
+      case 'mag':
+        mag = m;
+        if (rec) { rec.push({ m: [m.x, m.y, m.z], roll: target.roll, pitch: target.pitch }); if (rec.length % 10 === 0) recProgress(); }
+        $('mx').textContent = fmt(m.x * MGK, 0); $('my').textContent = fmt(m.y * MGK, 0); $('mz').textContent = fmt(m.z * MGK, 0);
+        $('mmag').textContent = fmt(Math.hypot(m.x, m.y, m.z) * MGK, 0) + ' mG';
+        updateSpread(Math.hypot(m.x, m.y, m.z) * MGK);
+        break;
+      case 'fusion': renderFusion(m); break;
+      case 'quat': $('quat').textContent = m.q.map(v => v.toFixed(3)).join(' '); break;
+      case 'temp': $('temp').textContent = fmt(m.t, 1) + ' °C'; break;
+      case 'batt': $('batt').textContent = battText(m.raw); break;
+    }
+  };
+}
+// Akku laut Hersteller-Tabelle (Rohwert = Spannung in 10 mV); ueber 500 gilt die aeltere Skala (>830 = 100 %)
+function battText(raw) {
+  if (raw > 500) return raw >= 830 ? '100 % (Rohwert ' + raw + ')' : 'Rohwert ' + raw;
+  const t = [[396, 100], [393, 90], [387, 75], [382, 60], [379, 50], [377, 40], [373, 30], [370, 20], [368, 15], [350, 10], [340, 5], [0, 0]];
+  return t.find(([min]) => raw >= min)[1] + ' % (' + (raw / 100).toFixed(2) + ' V)';
+}
+loadPorts();
+openSocket();
+setInterval(() => {
+  const stale = connected && lastData && performance.now() - lastData > 2500;
+  $('hz').textContent = stale ? 'keine Daten' : (count ? count + ' Hz' : '–');
+  count = 0;
+}, 1000);
+
+/* ---------- Render ---------- */
+function animate() {
+  requestAnimationFrame(animate);
+  const k = 1 - view.smooth;
+
+  if (heading !== null) {
+    $('hdg').textContent = heading.toFixed(0) + '°';
+    $('hrel').textContent = relHeading === null ? '–' : relHeading.toFixed(0) + '°';
+    $('hmag').textContent = magHeading === null ? '–' : magHeading.toFixed(0) + '°';
+    drawCompass(heading);
+  }
+
+  const useFusion = view.yawSrc === 'compass' && fusedYaw !== null;
+  const yawSrc = useFusion ? fusedYaw : (target.yaw - yawOffset);
+  const sr = view.invRoll ? -1 : 1, sp = view.invPitch ? -1 : 1, sy = view.invYaw ? -1 : 1;
+  cur.roll += angDiff(sr * target.roll, cur.roll) * k;
+  cur.pitch += angDiff(sp * target.pitch, cur.pitch) * k;
+  cur.yaw += angDiff(sy * yawSrc, cur.yaw) * k;
+  cube.rotation.set(rad(cur.roll), rad(cur.pitch), rad(cur.yaw));
+  compass3d.visible = heading !== null;
+  // Der Boden-Kompass steht still (Norden = -Z); der Sensor dreht sich mit dem Magnetometer-Heading darueber.
+
+  $('roll').textContent = fmt(target.roll, 1);
+  $('pitch').textContent = fmt(target.pitch, 1);
+  $('yaw').textContent = fmt(target.yaw, 1);
+  renderer.render(scene, camera);
+}
+animate();
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

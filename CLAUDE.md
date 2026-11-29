@@ -5,9 +5,12 @@ Modellboot mit ESP32-Firmware (`firmware/`) und Web-Dashboard (`dashboard/`). Da
 ## Karte des Projekts
 
 ```
-firmware/                 PlatformIO, ESP32 (Arduino). pins.h = zentrale Pin-Belegung
+firmware/firmware/        PlatformIO, ESP32 (Arduino). include/pins.h = zentrale Pin-Belegung
   lib/<Gerät>/            Treiber, eine Klasse pro Ordner
   src/MAIN/main.cpp       Hauptfirmware      src/TEST/main.cpp  Hardware-Selbsttest
+firmware/TESTS/           Testwerkzeuge für die Sensoren (nicht die Hauptfirmware)
+  test_imu/               Test-Firmware LSM9DS1 (Rohdaten per USB und Bluetooth) + tools/ (Auswertung, Kalibrierung)
+  test_kompass/           Referenzsensor WT9011, ESP32-Bridge (BLE), cube_server (Python): Test-Assistent /assistent, Lage /boot
 dashboard/                HTML/CSS/JS ohne Build, Mockup mit Simulation (js/state.js)
 deploy/                   Server als Docker-Compose-Stack für Portainer (siehe unten)
   docker-compose.yml      mosquitto (MQTT, Klartext), web (Caddy, Passwortschutz, Dashboard), hinter einem Reverse Proxy
