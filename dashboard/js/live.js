@@ -79,6 +79,9 @@
     L.client = c;
     c.on('connect', () => {
       setState('connected');
+      // Herzschlag: das Boot braucht ein Lebenszeichen innerhalb von linkTimeout, sonst greift dort der Verbindungs-Failsafe (Stopp).
+      // Browser bremsen Zeitgeber in verdeckten Tabs: waehrend einer Fahrt das Dashboard sichtbar lassen oder linkTimeout hoch setzen.
+      clearInterval(L.hb); L.hb = setInterval(() => { if (L.state === 'connected') L.cmd('ping', {}, 4000); }, 2000);
       [['telemetry', 0], ['status', 1], ['event', 1], ['ack', 1], ['tune', 1]].forEach(([leaf, qos]) => c.subscribe(topic(leaf), { qos }));
       M.log('Dashboard mit dem Server verbunden', 'ok');
       setTimeout(L.fetchParams, 800);
@@ -90,9 +93,11 @@
     c.on('message', (t, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMessage(t.split('/')[2], d); });
   };
   L.disconnect = function (silent) {
+    clearInterval(L.hb);
     if (L.client) { try { L.client.end(true); } catch (e) { /* ignore */ } L.client = null; }
     pending.forEach(p => p.done({ ok: false, error: 'offline' })); pending.clear();
     L.boatOnline = null;
+    s.rc.known = false;
     if (!silent) setState('off');
   };
 
@@ -157,6 +162,13 @@
     if (typeof d.mode === 'string' && M.MODES[d.mode]) s.mode = d.mode;
     if (typeof d.armed === 'boolean') s.armed = d.armed;
     if (typeof d.workshop === 'boolean') s.workshop = d.workshop;
+    if (typeof d.rc_signal === 'boolean') { s.rc.known = true; s.rc.signal = d.rc_signal; if (num(d, 'rc_quality')) s.rc.quality = d.rc_quality; }
+    if (num(d, 'light_mode')) s.light = d.light_mode; else if (d.light_mode === 0) s.light = 0;
+    if (typeof d.pump_mode === 'string') s.pump.mode = d.pump_mode;
+    if (num(d, 'pump_speed')) s.pump.speed = d.pump_speed;
+    if (num(d, 'home_lat') && num(d, 'home_lon')) { s.home = { lat: d.home_lat, lon: d.home_lon }; L.homeSet = true; s.homeSync = 'ok'; }
+    syncMission(d);
+    syncFence(d);
     if (typeof d.fix === 'boolean') s.gps.fix = d.fix;
     if (num(d, 'sats')) s.gps.sats = d.sats;
     if (num(d, 'hdop')) s.gps.hdop = d.hdop;
@@ -168,6 +180,33 @@
     if (L.boatOnline === null) L.boatOnline = true;
     liveTick();
   }
+
+  /* ---------- Kurs und Fahrgebiet des Boots in den Zustand uebernehmen ---------- */
+  function syncMission(d) {
+    if (typeof d.mission_id !== 'string') return;
+    const same = s.mission.courseId === d.mission_id;
+    if (!same || (d.mission_name && s.mission.name !== d.mission_name)) {
+      const c = M.courses && M.courses.get(d.mission_id);                          // gleicher Kurs im Browser gespeichert: dessen Punkte zeigen
+      s.mission.courseId = d.mission_id; s.mission.name = d.mission_name || (c && c.name) || d.mission_id;
+      if (!same) s.mission.wps = c ? M.clone(c.wps) : [];
+      s.mission.sync = 'ok'; M.emit('mission');
+    }
+    if (num(d, 'wp_active') && s.mission.active !== d.wp_active - 1) { s.mission.active = Math.max(0, d.wp_active - 1); M.emit('mission'); }
+    if (num(d, 'round')) s.mission.round = d.round;
+  }
+  function syncFence(d) {
+    if (!num(d, 'fence')) return;
+    if (d.fence === 0) { if (s.fence) { s.fence = null; M.emit('fence'); } return; }
+    if (!s.fence || s.fence.poly.length !== d.fence) L.fetchFence();
+  }
+  let fenceBusy = false;
+  L.fetchFence = function () {
+    if (fenceBusy) return; fenceBusy = true;
+    L.cmd('getFence').then(r => {
+      fenceBusy = false;
+      if (r.ok && Array.isArray(r.poly) && r.poly.length >= 3) { s.fence = { poly: r.poly, zones: r.zones || [], sync: Date.now() }; s.rthRoute = null; M.log('Fahrgebiet vom Boot gelesen', 'info'); M.emit('fence'); }
+    });
+  };
 
   /* ---------- Takt (1 Hz, aus state.js step()) ---------- */
   function liveTick() {
@@ -182,6 +221,8 @@
     s.now = now;
     if (s.online) s.lastSeen = L.lastTel;
     s.latency = L.rtt;
+    // Modus SOFT: das Tempo gilt im Boot nur 3 s lang, darum jede Sekunde erneuern
+    if (s.online && s.mode === 'SOFT' && s.soft && s.soft.speed > 0 && now - (L.softSent || 0) >= 1000) { L.softSent = now; L.cmd('setSoftSpeed', { kmh: s.soft.speed }, 3000); }
   }
   L.tick = function () {
     liveTick();
@@ -269,7 +310,47 @@
     estop() { return L.cmd('estop', {}, 5000).then(r => report('NOT-AUS', r)); },
     manual() { return L.cmd('manual').then(r => report('Manuell (Funke)', r)); },
     release() { return L.cmd('release').then(r => report('NOT-AUS freigeben', r)); },
-    arm() { return L.cmd('arm').then(r => report('Scharf schalten', r)); }
+    arm() { return L.cmd('arm').then(r => report('Scharf schalten', r)); },
+    start() { return L.cmd('start').then(r => { if (r.ok) { s.endReason = ''; } return report('Mission starten', r); }); },
+    rth() { return L.cmd('rth').then(r => report('Return Home', r)); },
+    soft() { return L.cmd('soft').then(r => { if (r.ok) s.soft = { speed: 0 }; return report('Manuell Soft', r); }); },
+    setSoftSpeed(kmh) { s.soft = { speed: kmh }; L.softSent = Date.now(); return L.cmd('setSoftSpeed', { kmh }, 3000).then(r => { if (!r.ok) report('Soft-Tempo', r); return r.ok; }); },
+    setActive(i) { return L.cmd('setActive', { index: i }).then(r => { if (r.ok) { s.mission.active = i; M.emit('mission'); } return report('Wegpunkt ' + (i + 1) + ' aktiv', r); }); },
+    skip() { return L.cmd('skip').then(r => report('Punkt überspringen', r)); },
+    setLight(id) { return L.cmd('setLight', { mode: id }).then(r => { if (r.ok) s.light = id; return report('Licht-Modus ' + id, r); }); },
+    setPumpMode(mode) { return L.cmd('setPumpMode', { mode }).then(r => { if (r.ok) { s.pump.mode = mode; M.emit('tick'); } return report('Pumpe ' + mode, r); }); },
+    setPumpSpeed(p) { return L.cmd('setPumpSpeed', { percent: p }).then(r => { if (r.ok) s.pump.speed = p; return report('Pumpe ' + p + ' %', r); }); },
+    resetConsumption() { return L.cmd('resetConsumption').then(r => { if (r.ok) { s.power.mah = 0; s.power.wh = 0; s.power.resetAt = Date.now(); } return report('Verbrauchszähler zurücksetzen', r); }); },
+    sendHome(p) {
+      s.homeSync = 'pending'; M.emit('home');
+      return L.cmd('setHome', { lat: p.lat, lon: p.lon }).then(r => { s.homeSync = 'ok'; if (r.ok) { s.home = { lat: p.lat, lon: p.lon }; L.homeSet = true; } M.emit('home'); return report('Home-Position', r); });
+    },
+    setFence(poly, zones = []) {
+      const err = M.fence.validate(poly, s.home, zones);
+      if (err) { M.toast('Fahrgebiet abgelehnt: ' + err, 'crit'); return false; }
+      return L.cmd('setFence', { poly: poly.map(p => ({ lat: p.lat, lon: p.lon })), zones: zones.map(z => z.map(p => ({ lat: p.lat, lon: p.lon }))) }).then(r => {
+        if (r.ok) { s.fence = { poly: M.clone(poly), zones: M.clone(zones), sync: Date.now() }; s.rthRoute = null; M.emit('fence'); if (r.saved === false) M.toast('Übernommen, aber nicht auf der SD-Karte gespeichert', 'warn'); }
+        return report('Fahrgebiet setzen (' + poly.length + ' Punkte)', r);
+      });
+    },
+    sendMission(wps, meta = {}) {
+      if (!wps.length) return M.toast('Keine Wegpunkte', 'warn');
+      if (wps.length > 500) return M.toast('Höchstens 500 Wegpunkte', 'warn');
+      const mid = String(meta.id || 'kurs-' + Date.now().toString(36)).toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 32);
+      const conv = w => { if (w.home) { const o = { home: true }; ['speed', 'radius', 'hold', 'light'].forEach(k => { if (w[k] != null) o[k] = w[k]; }); return o; } const o = { lat: w.lat, lon: w.lon }; ['speed', 'radius', 'hold', 'light'].forEach(k => { if (w[k] != null) o[k] = w[k]; }); return o; };
+      const CH = 50, parts = Math.ceil(wps.length / CH);
+      s.mission.sync = 'pending'; M.emit('mission');
+      let chain = Promise.resolve({ ok: true });
+      for (let p = 1; p <= parts; p++) {
+        chain = chain.then(prev => prev.ok ? L.cmd('setMission', { id: mid, name: meta.name || '', wps: wps.slice((p - 1) * CH, p * CH).map(conv), part: p, parts }, 8000) : prev);
+      }
+      return chain.then(r => {
+        s.mission.sync = 'ok';
+        if (r.ok) { s.mission.wps = M.clone(wps); s.mission.active = 0; s.mission.round = 1; s.mission.name = meta.name || null; s.mission.courseId = mid; if (meta.id && M.courses) M.courses.markSent(meta.id); if (r.saved === false) M.toast('Übernommen, aber nicht auf der SD-Karte gespeichert', 'warn'); }
+        M.emit('mission');
+        return report('Kurs «' + (meta.name || mid) + '» (' + wps.length + ' Punkte)', r);
+      });
+    }
   };
   const QUIET = ['testEnd', 'tuneLeave', 'tuneEnter'];     // werden beim Seitenwechsel automatisch gerufen: im Echtbetrieb nichts tun, keine Meldung
   const KEEP = ['setSource', 'simSetPos'];

@@ -106,6 +106,7 @@
     power: { v: 16.6, a: 0, w: 0, mah: 0, wh: 0, resetAt: null },
     temps: { hull: 23, esc: 28 },
     pressure: 1012.4,
+    rc: { known: false, signal: false, quality: 0 },       // Fernsteuerung (nur Echtbetrieb: das Boot meldet rc_signal und rc_quality)
     leak: false, test: freshTest(),
     pump: { mode: 'auto', on: false, speed: 100, since: null },   // Kuehlwasserpumpe fuer den ESC: Modus + Drehzahl in %
     light: 3,
@@ -337,6 +338,7 @@
   }
 
   /* ---------- Alarme (nur Anzeige) ---------- */
+  M.RC_WARN_PCT = 60;                           // darunter gilt die Funkverbindung als schlecht
   M.soc = v => {
     const e = s.params.battEmpty, f = s.params.battFull;
     return f > e + 0.5 ? clamp((v - e) / (f - e) * 100, 0, 100) : 0;
@@ -346,6 +348,11 @@
     const add = (id, level, text) => list.push({ id, level, text });
     if (!s.online) add('link', 'crit', 'Verbindung zum Boot verloren');
     if (s.leak) add('leak', 'crit', 'Wassereinbruch im Rumpf erkannt');
+    // Funkverbindung zum Sender: nur wenn der Sender fuehrt (Manuell, Manuell Soft). In Autonom und Return Home darf das Boot weit weg sein.
+    if (M.source === 'real' && s.rc.known && (s.mode === 'MANUAL' || s.mode === 'SOFT')) {
+      if (!s.rc.signal) add('rc', 'crit', 'Kein Funksignal vom Sender');
+      else if (s.rc.quality < M.RC_WARN_PCT) add('rc', 'warn', `Schlechte Funkverbindung zum Sender (${s.rc.quality} %)`);
+    }
     if (s.power.v <= P.battCrit) add('batt', 'crit', `Akku kritisch (${s.power.v.toFixed(1)} V)`);
     else if (s.power.v <= P.battWarn) add('batt', 'warn', `Akku niedrig (${s.power.v.toFixed(1)} V)`);
     if (s.temps.esc >= P.escCrit) add('esc', 'crit', `ESC überhitzt (${s.temps.esc.toFixed(0)} °C)`);

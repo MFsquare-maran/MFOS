@@ -6,6 +6,8 @@
 #pragma once
 #include <Arduino.h>
 #include "IniFile.h"
+#include <vector>
+#include <string>
 
 class SdStore {
 public:
@@ -16,6 +18,14 @@ public:
     bool load(IniFile& ini);              // false, wenn keine Karte oder keine Datei; ini bleibt dann unverändert
     bool save(const IniFile& ini);        // false bei Fehler, die alte Datei bleibt dann erhalten
     uint64_t sizeMB() const;
+    // Allgemeine Dateien (Fahrgebiet, Kurse). Pfade beginnen mit /; schreiben geht ueber eine Zwischendatei (/.tmp), nie halb.
+    bool readText(const char* path, std::string& out, size_t maxBytes = 65536);
+    bool writeText(const char* path, const std::string& text);
+    bool removeFile(const char* path);
+    bool exists(const char* path);
+    bool makeDir(const char* path);
+    // Namen der Dateien in einem Ordner (ohne Pfad), hoechstens maxN
+    bool listDir(const char* dir, std::vector<std::string>& names, size_t maxN = 100);
 private:
     bool ready_ = false;
 };

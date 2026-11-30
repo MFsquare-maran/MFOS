@@ -307,6 +307,14 @@
     $('#tbLteTxt').textContent = act === 'wifi' ? `${wf.ssid} · ${wf.rssi.toFixed(0)} dBm` : act === 'lte' ? `${s.lte.dbm.toFixed(0)} dBm` : 'keine';
     link.title = act === 'wifi' ? `Verbunden über WLAN «${wf.ssid}» (${wf.ip})` : act === 'lte' ? `Verbunden über LTE (${s.lte.operator}, ${s.lte.tech})` : 'Keine Verbindung zum Boot';
 
+    // Sender (Fernsteuerung): nur im Echtbetrieb. Warnfarbe nur, wenn der Sender fuehrt (Manuell, Manuell Soft), nicht in Autonom und Return Home.
+    const rcp = $('#tbRc');
+    rcp.hidden = !(M.source === 'real' && s.rc.known);
+    if (!rcp.hidden) {
+      const leading = s.mode === 'MANUAL' || s.mode === 'SOFT';
+      rcp.className = 'pill' + (leading && !s.rc.signal ? ' crit' : leading && s.rc.quality < M.RC_WARN_PCT ? ' warn' : '');
+      rcp.lastElementChild.textContent = s.rc.signal ? `${s.rc.quality} %` : 'kein Signal';
+    }
     const gps = $('#tbGps');
     gps.className = 'pill' + (s.gps.fix ? '' : ' warn');
     gps.lastElementChild.textContent = s.gps.fix ? `${s.gps.sats} Sat.` : 'Kein Fix';

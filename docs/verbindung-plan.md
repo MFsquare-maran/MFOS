@@ -25,6 +25,10 @@ Ziel des Besitzers: erst alles fertig einbauen, **die Regler-Tests auf dem Wasse
 
 - **Echtbetrieb zeigt Unbekanntes als «–»** (Licht, LTE-Daten, Mission, Home-Entfernung, Verbrauch/Restlaufzeit solange das Boot `bat_mah` nicht sendet, Gas/Ruder solange `cmd_*` fehlt). Akku-Prozent aus `battEmpty`/`battFull`, im Dashboard mit Voreinstellung 3S bis 6S LiPo setzbar und im Boot gespeichert.
 
+## Stand 30.11. nachts: Fahrgebiet, Kurse, Navigation, Aktoren (alles ungebaut/ungetestet am Boot)
+
+Firmware (`lib/Nav`, `lib/Vehicle`, `src/MAIN/main.cpp`) und Dashboard (`js/live.js`) können jetzt: Fahrgebiet setzen/lesen, Home, Kurse (Stücke zu 50 Punkten, auf der SD-Karte), Start, Return Home, Manuell Soft, Wegpunkt springen, Licht, Pumpe (auto/ein/aus, Drehzahl 70 bis 100 %), Verbrauchszähler (mAh/Wh, alle 5 Minuten gesichert). Geprüft: PC-Tests der Logik, Dashboard mit Attrappe. **Offen/Annahmen:** siehe `docs/firmware-aufgaben.md` (Navigation). Reihenfolge der Tests am Boot: Fahrgebiet senden und nach Neustart zurücklesen, Kurs senden, Home setzen, Licht und Pumpe, `arm` (muss mit Fahrgebiet klappen), Start im Trockenen (Motor ohne Last: Sollwerte in der Konsole beobachten), erst dann Wasser.
+
 ## Noch zu bauen, in dieser Reihenfolge
 
 1. **Firmware: WLAN** (Station) aus `[wifi]` der INI, Standard `net.mode = wifi`. Kein LTE-Code, solange nicht befohlen.

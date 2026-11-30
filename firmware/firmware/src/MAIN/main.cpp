@@ -23,6 +23,7 @@
 #include <ArduinoJson.h>
 #include "MqttLink.h"
 #include "SpeedFilter.h"
+#include "Navigator.h"
 #include <time.h>           // Sicherheitsschicht (scharf, NOT-AUS, Modus, Funk, Verbindung)
 
 #define TIC1_MS 10      // Update-Periode der Lichter [ms]
@@ -160,6 +161,41 @@ static volatile float   throttleView = 0, rudderView = 50;   // Abbild der Ausga
 // Tempo: GPS mit Stillstandserkennung durch die IMU (lib/Speed). Stufe 1; die Fusion mit der Beschleunigung kommt nach Messungen auf dem Wasser.
 static SpeedFilter speedFilter;
 
+// ===================================================================
+//  NAVIGATION  (lib/Nav)  –  Fahrgebiet, Kurs, Return Home. Liefert nur Sollwerte; entscheiden tut die Sicherheitsschicht (Vehicle).
+// ===================================================================
+//  Alles hier ist auf dem Wasser NICHT erprobt: der P-Regler (Kurs, Tempo) und die 14 km/h bei 100 % Gas sind Annahmen.
+static nav::Navigator navi;
+static SemaphoreHandle_t navMutex = nullptr;               // schuetzt navi (controllerTask und Befehle aus loop())
+#define NAV_LOCK()   xSemaphoreTake(navMutex, portMAX_DELAY)
+#define NAV_UNLOCK() xSemaphoreGive(navMutex)
+static std::string missionId, missionName;                 // Kurs im Boot (Kennung und Name)
+static volatile bool     navOutValid = false;              // letzter Sollwert der Navigation (vom controllerTask gesetzt)
+static volatile float    navThr = 0, navRud = 50;
+static volatile uint32_t navOutMs = 0;
+static volatile int      wpActiveView = 0, wpCountView = 0, fencePointsView = 0, roundView = 1;
+static volatile uint8_t  lightModeView = 0, pumpModeView = 0;   // Pumpe: 0 auto, 1 ein, 2 aus
+static int               lightPrevMode = 0;
+static bool              lightSaved = false;
+static float             mahTotal = 0, whTotal = 0;        // Verbrauch (aus INA226 aufsummiert), auf der SD-Karte gesichert
+static volatile uint32_t lastDashMs = 0;                   // letzter Befehl oder Herzschlag vom Dashboard
+static volatile bool     dashEver = false;
+
+static void loadNavState();                                // beim Start (setup)
+static void saveActiveIndex();
+static bool applyLight(int mode);
+
+static nav::NavParams navParams() {
+  nav::NavParams P;
+  P.cruiseKmh = (float)params.get("cruiseSpeed");
+  P.maxThrottlePct = (float)params.get("maxThrottle");
+  P.arriveRadius = (float)params.get("arriveRadius");
+  P.loop = params.get("loop") != 0.0;
+  P.loopCount = (int)params.get("loopCount");
+  return P;
+}
+static volatile bool mqttUpView = false;      // MQTT steht (fuer die Sicherheitsschicht)
+
 // ---- Kuehlpumpe (Ersatzregel, bis es eine Temperaturregel und das Dashboard gibt) ----
 //  Gemessen (Hardware-Test): die Pumpe foerdert erst ab etwa 70 % PWM, darum nur aus oder 100 %.
 //  Regel (Modus auto): Temperatur mit Hysterese, Schwellen pumpOn/pumpOff aus den Einstellungen (im Dashboard aenderbar).
@@ -203,6 +239,62 @@ void lightsTask(void* param) {
 }
 
 
+
+// Navigation im controllerTask (alle 100 ms): Sollwerte rechnen, Ereignisse an die Sicherheitsschicht geben, Licht aus dem Kurs.
+static void runNavigation() {
+  static uint32_t invalidSinceMs = 0;
+  uint8_t mode = modeView;
+  bool navMode = (mode == (uint8_t)vehicle::Mode::AUTO || mode == (uint8_t)vehicle::Mode::RTH);
+
+  nav::NavInput in;
+  in.posValid = gps.hasFix() && gps.getSats() >= 4 && gps.getHdop() <= 5.0f;
+  in.pos.lat = gps.getLat(); in.pos.lon = gps.getLon();
+  in.headingValid = imu.hasHeading();
+  in.headingDeg = imu.getHeading();
+  in.courseDeg = gps.getCourse();
+  in.speedKmh = speedFilter.valid() ? speedFilter.kmh() : gps.getSpeedKmh();
+
+  nav::NavEvent evs[6]; int nEv = 0;
+  int lightReq;
+  NAV_LOCK();
+  if (!navMode && navi.mode() != nav::Navigator::Mode::IDLE) navi.stop();      // der Modus ist weg (NOT-AUS, Stopp, Verbindungsverlust)
+  nav::NavOutput o = navi.update(millis(), in, navParams());
+  for (; nEv < 6;) { nav::NavEvent e = navi.popEvent(); if (e.type == nav::NavEventType::NONE) break; evs[nEv++] = e; }
+  lightReq = navi.takeLight();
+  wpActiveView = navi.active() + 1;
+  roundView = navi.round();
+  NAV_UNLOCK();
+
+  navThr = o.throttlePct; navRud = o.rudderPct; navOutValid = o.valid; navOutMs = millis();
+
+  for (int i = 0; i < nEv; i++) {
+    VEHICLE_LOCK();
+    switch (evs[i].type) {
+      case nav::NavEventType::MISSION_DONE:  vehicleCore.autoEnded(vehicle::EventType::MISSION_DONE, "Mission abgeschlossen"); break;
+      case nav::NavEventType::HOME_REACHED:  vehicleCore.autoEnded(vehicle::EventType::HOME_REACHED, "Home erreicht"); break;
+      case nav::NavEventType::FENCE_EXIT:    vehicleCore.autoEnded(vehicle::EventType::GEOFENCE_EXIT, "Fahrgebiet verlassen"); break;
+      case nav::NavEventType::NO_ROUTE:      vehicleCore.autoEnded(vehicle::EventType::STOPPED, "Kein Weg im Fahrgebiet"); break;
+      default: break;
+    }
+    VEHICLE_UNLOCK();
+  }
+  if (lightReq != -1) {
+    if (lightReq >= 0) { if (!lightSaved) { lightPrevMode = lightModeView; lightSaved = true; } applyLight(lightReq); }
+    else if (lightSaved) { applyLight(lightPrevMode); lightSaved = false; }
+  }
+  // Ohne gueltigen Sollwert (kein GPS, kein Kurs) mehr als 3 s in AUTO oder RTH: Stopp
+  if (navMode && !o.valid && navi.mode() != nav::Navigator::Mode::IDLE) {
+    if (invalidSinceMs == 0) invalidSinceMs = millis();
+    if (millis() - invalidSinceMs > 3000) {
+      VEHICLE_LOCK(); vehicleCore.autoEnded(vehicle::EventType::STOPPED, "Kein GPS oder kein Kurs"); VEHICLE_UNLOCK();
+      NAV_LOCK(); navi.stop(); NAV_UNLOCK();
+      invalidSinceMs = 0;
+    }
+  } else {
+    invalidSinceMs = 0;
+  }
+}
+
 // ===================================================================
 //  regelung-TASK  (laeuft auf Core 0, praezise periodisch)
 // ===================================================================
@@ -224,7 +316,17 @@ void controllerTask(void* param) {
     vin.rcSignal = rc.hasSignal();
     vin.rcThrottlePct = rc.getChannel(ThrottleChannel);
     vin.rcRudderPct = rc.getChannel(RudderChannel);
-    vin.linkUp = false;                                // noch keine Dashboard-Verbindung
+    {   // Verbindung zum Dashboard: MQTT steht UND das Dashboard hat sich innerhalb von linkTimeout gemeldet (Befehl oder Herzschlag `ping`)
+      uint32_t to = (uint32_t)(params.get("linkTimeout") * 1000.0);
+      vin.linkUp = mqttUpView && dashEver && (uint32_t)(millis() - lastDashMs) < to;
+    }
+    {   // Navigation alle 100 ms; der letzte Sollwert gilt hoechstens 500 ms
+      static uint32_t tNavMs = 0;
+      if (millis() - tNavMs >= 100) { tNavMs = millis(); runNavigation(); }
+      vin.navValid = navOutValid && (uint32_t)(millis() - navOutMs) < 500;
+      vin.navThrottlePct = navThr;
+      vin.navRudderPct = navRud;
+    }
     VEHICLE_LOCK();
     vehicle::Outputs vout = vehicleCore.tick(vin);
     motorReleasedView = vout.motorReleased;
@@ -259,6 +361,8 @@ void controllerTask(void* param) {
         pumpTempC = (ads.getNtcVoltage() > 0.0f) ? tempNtcC() : NAN;
         bool motorRecent = (pumpLastMotorMs != 0 && millis() - pumpLastMotorMs < PUMP_RUNON_MS);
         bool want = pumpAutoWanted((double)pumpTempC, pumpWasOn, motorRecent, params.get("pumpOn"), params.get("pumpOff"));
+        if (pumpModeView == 1) want = true;            // von Hand ein
+        else if (pumpModeView == 2) want = false;      // von Hand aus
         pumpWasOn = want;
         pumpTargetPct = want ? (float)params.get("pumpSpeed") : 0.0f;
     }
@@ -295,6 +399,7 @@ void setup() {
 
   wire1Mutex = xSemaphoreCreateMutex();     // vor dem Start der Tasks
   vehicleMutex = xSemaphoreCreateMutex();   // vor dem Laden der Einstellungen (applyParamsToVehicle sperrt ihn)
+  navMutex = xSemaphoreCreateMutex();
 
   // SD-Karte: Einstellungen laden (Parameter, Abgleich, WLAN). Ohne Karte gelten die Standardwerte.
   if (sdStore.begin(SD_SCLK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN)) {
@@ -305,6 +410,7 @@ void setup() {
     Serial.println("  SD-Karte : keine Karte (Standardwerte, Speichern nicht moeglich)");
   }
   // (vehicleMutex wird weiter oben angelegt, vor dem Laden der Einstellungen)
+  loadNavState();                           // Home, Fahrgebiet, aktiver Kurs, Zaehler von der SD-Karte
   modeView = (uint8_t)vehicleCore.mode();   // Werkstattmodus startet in MANUAL, sonst STOP
 
   lights.allOff();
@@ -453,6 +559,154 @@ static void printNetStatus() {
 }
 
 // ===================================================================
+//  NAVIGATION: Speicher auf der SD-Karte (Fahrgebiet, Kurse, Home, Zaehler) und Licht
+// ===================================================================
+//  /fence.txt          Fahrgebiet:  "P lat lon" je Eckpunkt, "Z" beginnt eine Sperrflaeche, "z lat lon" ihre Punkte
+//  /kurse/<id>.txt     Kurs:        "M id", "N name", dann "W lat lon speed radius hold light home" je Wegpunkt (-1 = nicht gesetzt)
+//  /aktiv.txt          aktiver Kurs "id" und Index
+//  mfos.ini [home]     lat, lon     [counters] mah, wh
+static bool validId(const std::string& id) {
+  if (id.empty() || id.size() > 32) return false;
+  for (char c : id) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+  return true;
+}
+static std::string coordText(double v) { char b[24]; snprintf(b, sizeof b, "%.7f", v); return b; }
+
+static bool saveFence() {
+  std::string s;
+  const nav::Fence& f = navi.fence();
+  for (auto& p : f.poly()) s += "P " + coordText(p.lat) + " " + coordText(p.lon) + "\n";
+  for (auto& z : f.zones()) {
+    s += "Z\n";
+    for (auto& p : z.pts) s += "z " + coordText(p.lat) + " " + coordText(p.lon) + "\n";
+  }
+  return sdStore.writeText("/fence.txt", s);
+}
+
+static bool parseFence(const std::string& text, std::vector<nav::LL>& poly, std::vector<nav::Fence::Zone>& zones) {
+  poly.clear(); zones.clear();
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t e = text.find('\n', pos); if (e == std::string::npos) e = text.size();
+    std::string line = text.substr(pos, e - pos); pos = e + 1;
+    double la, lo;
+    if (line.size() > 2 && line[0] == 'P' && sscanf(line.c_str() + 1, "%lf %lf", &la, &lo) == 2) { nav::LL p; p.lat = la; p.lon = lo; poly.push_back(p); }
+    else if (line.size() >= 1 && line[0] == 'Z') { zones.push_back(nav::Fence::Zone()); }
+    else if (line.size() > 2 && line[0] == 'z' && !zones.empty() && sscanf(line.c_str() + 1, "%lf %lf", &la, &lo) == 2) { nav::LL p; p.lat = la; p.lon = lo; zones.back().pts.push_back(p); }
+  }
+  return poly.size() >= 3;
+}
+
+static std::string missionPath(const std::string& id) { return "/kurse/" + id + ".txt"; }
+
+// Navi-Zustand -> Datei (Aufrufer haelt NAV_LOCK nicht noetig: nur lesen eines ruhenden Kurses; Kurs aendert sich nur aus loop())
+static bool saveMissionFile() {
+  if (!validId(missionId)) return false;
+  std::string s = "M " + missionId + "\n";
+  std::string nm = missionName;
+  for (auto& c : nm) if (c == '\n' || c == '\r') c = ' ';
+  s += "N " + nm + "\n";
+  char b[160];
+  for (size_t i = 0; i < navi.count(); i++) {
+    const nav::Waypoint& w = navi.wp(i);
+    snprintf(b, sizeof b, "W %.7f %.7f %.3f %.3f %.3f %d %d\n", w.p.lat, w.p.lon, w.speed, w.radius, w.hold, w.light, w.home ? 1 : 0);
+    s += b;
+  }
+  sdStore.makeDir("/kurse");
+  return sdStore.writeText(missionPath(missionId).c_str(), s);
+}
+
+static bool loadMissionFile(const std::string& id) {
+  std::string text;
+  if (!validId(id) || !sdStore.readText(missionPath(id).c_str(), text, 65536)) return false;
+  std::vector<nav::Waypoint> wps;
+  std::string name;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t e = text.find('\n', pos); if (e == std::string::npos) e = text.size();
+    std::string line = text.substr(pos, e - pos); pos = e + 1;
+    if (line.size() > 2 && line[0] == 'N') { name = line.substr(2); continue; }
+    if (line.size() > 2 && line[0] == 'W') {
+      nav::Waypoint w; double la, lo; float sp, ra, ho; int li, hm;
+      if (sscanf(line.c_str() + 1, "%lf %lf %f %f %f %d %d", &la, &lo, &sp, &ra, &ho, &li, &hm) == 7) {
+        w.p.lat = la; w.p.lon = lo; w.speed = sp; w.radius = ra; w.hold = ho; w.light = li; w.home = (hm != 0);
+        wps.push_back(w);
+      }
+    }
+  }
+  if (wps.empty() || wps.size() > nav::Navigator::MAX_WPS) return false;
+  NAV_LOCK();
+  navi.clearMission();
+  for (auto& w : wps) navi.addWaypoint(w);
+  navi.setActive(0);
+  NAV_UNLOCK();
+  missionId = id; missionName = name;
+  wpCountView = (int)wps.size();
+  VEHICLE_LOCK(); vehicleCore.setMissionLoaded(true); VEHICLE_UNLOCK();
+  return true;
+}
+
+static void saveActiveIndex() {
+  if (missionId.empty()) return;
+  char b[96];
+  snprintf(b, sizeof b, "%s\n%d\n", missionId.c_str(), navi.active());
+  sdStore.writeText("/aktiv.txt", b);
+}
+
+static void saveHomeIni() {
+  settingsIni.set("home.lat", coordText(navi.home().lat));
+  settingsIni.set("home.lon", coordText(navi.home().lon));
+  saveSettings();
+}
+
+static void saveCounters() {
+  settingsIni.setNum("counters.mah", mahTotal);
+  settingsIni.setNum("counters.wh", whTotal);
+  saveSettings();
+}
+
+static bool applyLight(int mode) {
+  if (mode < 0 || mode > 5) return false;
+  WIRE1_LOCK();
+  lights.set_mode(mode);
+  WIRE1_UNLOCK();
+  lightModeView = (uint8_t)mode;
+  return true;
+}
+
+// Beim Start: Home, Fahrgebiet, aktiver Kurs und Zaehler von der SD-Karte
+static void loadNavState() {
+  if (settingsIni.has("home.lat") && settingsIni.has("home.lon")) {
+    nav::LL h; h.lat = settingsIni.getNum("home.lat", 0); h.lon = settingsIni.getNum("home.lon", 0);
+    if (std::fabs(h.lat) <= 90 && std::fabs(h.lon) <= 180 && (h.lat != 0 || h.lon != 0)) { navi.setHome(h); VEHICLE_LOCK(); vehicleCore.setHomeSet(true); VEHICLE_UNLOCK(); }
+  }
+  mahTotal = (float)settingsIni.getNum("counters.mah", 0);
+  whTotal = (float)settingsIni.getNum("counters.wh", 0);
+  std::string text;
+  if (sdStore.readText("/fence.txt", text, 16384)) {
+    std::vector<nav::LL> poly; std::vector<nav::Fence::Zone> zones;
+    if (parseFence(text, poly, zones)) {
+      nav::LL h = navi.home();
+      nav::Fence::Err e = navi.fence().set(poly, zones, navi.hasHome() ? &h : nullptr);
+      if (e == nav::Fence::Err::OK) {
+        fencePointsView = (int)poly.size();
+        VEHICLE_LOCK(); vehicleCore.setFenceValid(true); VEHICLE_UNLOCK();
+        Serial.printf("  Fahrgebiet: %d Punkte geladen\r\n", (int)poly.size());
+      } else {
+        Serial.printf("  Fahrgebiet: Datei ungueltig (%s), nicht geladen\r\n", nav::Fence::errText(e));
+      }
+    }
+  }
+  if (sdStore.readText("/aktiv.txt", text, 256)) {
+    char id[40] = {0}; int idx = 0;
+    if (sscanf(text.c_str(), "%39s %d", id, &idx) >= 1 && loadMissionFile(id)) {
+      NAV_LOCK(); navi.setActive(idx); NAV_UNLOCK();
+      Serial.printf("  Kurs      : %s (%d Punkte, ab Punkt %d)\r\n", missionName.c_str(), (int)navi.count(), idx + 1);
+    }
+  }
+}
+
+// ===================================================================
 //  MQTT (wss ueber den HTTPS-Port, lib/MqttLink)  –  Status, Telemetrie, Ereignisse, Befehle mit Quittung
 // ===================================================================
 //  Verbunden wird erst, wenn WLAN steht, die Uhrzeit gueltig ist (TLS-Pruefung) und Server, Benutzer und Passwort eingetragen sind.
@@ -531,6 +785,15 @@ static void sendTelemetry(bool slow) {
   d["mode"] = vehicle::modeName((vehicle::Mode)modeView);
   d["armed"] = armedView != 0;
   d["workshop"] = workshopView != 0;                       // Werkstattmodus: Funkmodus ohne Scharfschalten
+  if (wpCountView > 0) { d["wp_active"] = (int)wpActiveView; d["mission_id"] = missionId; d["mission_name"] = missionName; d["round"] = (int)roundView; }
+  d["fence"] = (int)fencePointsView;
+  d["rc_signal"] = rc.hasSignal();                          // Fernsteuerung (SBUS): Signal da, Qualitaet in Prozent
+  d["rc_quality"] = (int)(rc.getLinkQuality() + 0.5f);
+  { static const char* PM[3] = {"auto", "on", "off"}; d["pump_mode"] = PM[pumpModeView > 2 ? 0 : pumpModeView]; }
+  d["pump_speed"] = (int)params.get("pumpSpeed");
+  d["light_mode"] = (int)lightModeView;
+  d["bat_mah"] = mahTotal;
+  d["bat_wh"] = whTotal;
   d["pump_on"] = pumpTargetPct > 0.0f;
   d["link"] = "wifi";
   if (slow) {
@@ -542,6 +805,7 @@ static void sendTelemetry(bool slow) {
     d["wifi_ip"] = WiFi.localIP().toString();
     d["uptime_s"] = (uint32_t)(millis() / 1000);
     d["fw"] = "1.0.0";
+    if (navi.hasHome()) { d["home_lat"] = navi.home().lat; d["home_lon"] = navi.home().lon; }
     d["sd"] = sdStore.ready();
   }
   sendJson("telemetry", d, 0);
@@ -564,10 +828,12 @@ static void runNetCommand(const MqttMessage& m) {
 
   if (!strcmp(cmd, "ping")) { sendAck(id, true); return; }
 
-  bool vehicleCmd = safeCmd || !strcmp(cmd, "manual") || !strcmp(cmd, "release") || !strcmp(cmd, "arm");   // alles hier geht durch die Sicherheitsschicht (Regeln und Fehlercodes dort)
+  lastDashMs = millis(); dashEver = true;                    // jeder gueltige Befehl (auch ping) ist ein Lebenszeichen des Dashboards
+  bool vehicleCmd = safeCmd || !strcmp(cmd, "manual") || !strcmp(cmd, "release") || !strcmp(cmd, "arm") || !strcmp(cmd, "soft") || !strcmp(cmd, "setSoftSpeed");   // alles hier geht durch die Sicherheitsschicht (Regeln und Fehlercodes dort)
   if (vehicleCmd) {
     vehicle::Command c;
     c.name = cmd; c.tsMs = ts; c.ttlMs = ttl; c.local = false;
+    c.value = (float)(args["kmh"] | 0.0);
     vehicle::Inputs in;
     in.nowMs = millis();
     in.utcMs = utcMsNow();
@@ -653,6 +919,235 @@ static void runNetCommand(const MqttMessage& m) {
     return;
   }
 
+  // ---- Fahrgebiet, Home, Kurs, Fahren, Licht, Pumpe, Zaehler ----
+  if (!strcmp(cmd, "setFence")) {
+    if (navi.mode() != nav::Navigator::Mode::IDLE) { sendAck(id, false, "busy", "Waehrend der Fahrt nicht aenderbar"); return; }
+    JsonArray pa = args["poly"].as<JsonArray>();
+    if (pa.isNull() || (int)pa.size() > nav::Fence::MAX_POLY) { sendAck(id, false, "invalid_arg", "poly fehlt oder zu gross"); return; }
+    std::vector<nav::LL> poly; std::vector<nav::Fence::Zone> zones;
+    for (JsonVariant v : pa) {
+      if (!v["lat"].is<double>() || !v["lon"].is<double>()) { sendAck(id, false, "invalid_arg", "Punkt ohne lat/lon"); return; }
+      nav::LL p; p.lat = v["lat"].as<double>(); p.lon = v["lon"].as<double>(); poly.push_back(p);
+    }
+    JsonArray za = args["zones"].as<JsonArray>();
+    if (!za.isNull()) {
+      if ((int)za.size() > nav::Fence::MAX_ZONES) { sendAck(id, false, "invalid_arg", "Zu viele Sperrflaechen"); return; }
+      for (JsonVariant zv : za) {
+        JsonArray zp = zv.as<JsonArray>();
+        if (zp.isNull() || (int)zp.size() > nav::Fence::MAX_ZONE_PTS) { sendAck(id, false, "invalid_arg", "Sperrflaeche ungueltig"); return; }
+        nav::Fence::Zone z;
+        for (JsonVariant v : zp) {
+          if (!v["lat"].is<double>() || !v["lon"].is<double>()) { sendAck(id, false, "invalid_arg", "Punkt ohne lat/lon"); return; }
+          nav::LL p; p.lat = v["lat"].as<double>(); p.lon = v["lon"].as<double>(); z.pts.push_back(p);
+        }
+        zones.push_back(z);
+      }
+    }
+    nav::Fence::Err fe;
+    NAV_LOCK();
+    nav::LL h = navi.home();
+    fe = navi.fence().set(poly, zones, navi.hasHome() ? &h : nullptr);
+    NAV_UNLOCK();
+    if (fe != nav::Fence::Err::OK) { sendAck(id, false, "invalid_arg", nav::Fence::errText(fe)); return; }
+    fencePointsView = (int)poly.size();
+    VEHICLE_LOCK(); vehicleCore.setFenceValid(true); VEHICLE_UNLOCK();
+    bool saved = saveFence();
+    sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert, gilt bis zum Neustart", saved ? 1 : 0);
+    sendEvent("info", "fence_set", "Fahrgebiet gesetzt");
+    return;
+  }
+
+  if (!strcmp(cmd, "getFence")) {
+    JsonDocument r;
+    r["id"] = id; r["ok"] = true;
+    JsonArray pa = r["poly"].to<JsonArray>();
+    for (auto& p : navi.fence().poly()) { JsonObject o = pa.add<JsonObject>(); o["lat"] = p.lat; o["lon"] = p.lon; }
+    JsonArray za = r["zones"].to<JsonArray>();
+    for (auto& z : navi.fence().zones()) {
+      JsonArray zp = za.add<JsonArray>();
+      for (auto& p : z.pts) { JsonObject o = zp.add<JsonObject>(); o["lat"] = p.lat; o["lon"] = p.lon; }
+    }
+    sendJson("ack", r, 1);
+    return;
+  }
+
+  if (!strcmp(cmd, "setHome")) {
+    if (!args["lat"].is<double>() || !args["lon"].is<double>()) { sendAck(id, false, "invalid_arg"); return; }
+    nav::LL h; h.lat = args["lat"].as<double>(); h.lon = args["lon"].as<double>();
+    if (std::fabs(h.lat) > 90 || std::fabs(h.lon) > 180) { sendAck(id, false, "invalid_arg", "Koordinaten ausserhalb"); return; }
+    if (navi.mode() != nav::Navigator::Mode::IDLE) { sendAck(id, false, "busy"); return; }
+    if (navi.fence().isSet() && !navi.fence().inside(h)) { sendAck(id, false, "invalid_arg", "Home liegt nicht im Fahrgebiet"); return; }
+    NAV_LOCK(); navi.setHome(h); NAV_UNLOCK();
+    VEHICLE_LOCK(); vehicleCore.setHomeSet(true); VEHICLE_UNLOCK();
+    saveHomeIni();
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "setMission")) {
+    static std::vector<nav::Waypoint> stage;
+    static std::string stageId, stageName;
+    static int stageParts = 1, stageNext = 1;
+    std::string mid = (const char*)(args["id"] | "");
+    if (!validId(mid)) { sendAck(id, false, "invalid_arg", "Kurs-Kennung ungueltig (a-z, 0-9, - und _, bis 32 Zeichen)"); return; }
+    int part = args["part"] | 1, parts = args["parts"] | 1;
+    if (part < 1 || parts < 1 || part > parts) { sendAck(id, false, "invalid_arg", "part/parts ungueltig"); return; }
+    if (part == 1) { stage.clear(); stageId = mid; stageName = (const char*)(args["name"] | ""); stageParts = parts; stageNext = 1; }
+    else if (mid != stageId || part != stageNext || parts != stageParts) { sendAck(id, false, "invalid_arg", "Teile in falscher Reihenfolge"); return; }
+    JsonArray wa = args["wps"].as<JsonArray>();
+    if (wa.isNull()) { sendAck(id, false, "invalid_arg", "wps fehlt"); return; }
+    for (JsonVariant v : wa) {
+      nav::Waypoint w;
+      w.home = v["home"] | false;
+      if (!w.home) {
+        if (!v["lat"].is<double>() || !v["lon"].is<double>()) { sendAck(id, false, "invalid_arg", "Wegpunkt ohne lat/lon"); return; }
+        w.p.lat = v["lat"].as<double>(); w.p.lon = v["lon"].as<double>();
+        if (std::fabs(w.p.lat) > 90 || std::fabs(w.p.lon) > 180) { sendAck(id, false, "invalid_arg", "Koordinaten ausserhalb"); return; }
+      }
+      w.speed = v["speed"] | -1.0f; w.radius = v["radius"] | -1.0f; w.hold = v["hold"] | -1.0f; w.light = v["light"] | -1;
+      if (w.hold > 3600) w.hold = 3600;
+      if (w.light > 5) w.light = -1;
+      if (stage.size() >= nav::Navigator::MAX_WPS) { sendAck(id, false, "invalid_arg", "Hoechstens 500 Wegpunkte"); return; }
+      stage.push_back(w);
+    }
+    stageNext++;
+    if (part < parts) { sendAck(id, true, nullptr, "Teil angenommen"); return; }
+    // letzter Teil: pruefen und uebernehmen
+    if (stage.empty()) { sendAck(id, false, "invalid_arg", "Kein Wegpunkt"); return; }
+    if (navi.mode() != nav::Navigator::Mode::IDLE) { sendAck(id, false, "busy", "Waehrend der Fahrt nicht aenderbar"); return; }
+    if (navi.fence().isSet()) {
+      for (size_t i = 0; i < stage.size(); i++)
+        if (!stage[i].home && !navi.fence().inside(stage[i].p)) { char m[48]; snprintf(m, sizeof m, "Wegpunkt %u liegt ausserhalb des Fahrgebiets", (unsigned)i + 1); sendAck(id, false, "outside_fence", m); return; }
+    }
+    NAV_LOCK();
+    navi.clearMission();
+    for (auto& w : stage) navi.addWaypoint(w);
+    navi.setActive(0);
+    NAV_UNLOCK();
+    missionId = stageId; missionName = stageName; wpCountView = (int)stage.size();
+    stage.clear(); stage.shrink_to_fit();
+    VEHICLE_LOCK(); vehicleCore.setMissionLoaded(true); VEHICLE_UNLOCK();
+    bool saved = saveMissionFile();
+    saveActiveIndex();
+    sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert, gilt bis zum Neustart", saved ? 1 : 0);
+    return;
+  }
+
+  if (!strcmp(cmd, "getMission")) {
+    JsonDocument r;
+    r["id"] = id; r["ok"] = true;
+    r["mission_id"] = missionId; r["name"] = missionName; r["count"] = (int)navi.count(); r["active"] = navi.active();
+    sendJson("ack", r, 1);
+    return;
+  }
+
+  if (!strcmp(cmd, "setActive") || !strcmp(cmd, "skip")) {
+    int idx;
+    NAV_LOCK();
+    if (!strcmp(cmd, "skip")) idx = navi.count() ? (int)((navi.active() + 1) % navi.count()) : -1;
+    else idx = args["index"] | -1;
+    bool ok = navi.setActive(idx);
+    NAV_UNLOCK();
+    if (!ok) { sendAck(id, false, navi.count() ? "invalid_arg" : "no_run", navi.count() ? "Index ausserhalb" : "Kein Kurs geladen"); return; }
+    saveActiveIndex();
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "start") || !strcmp(cmd, "rth")) {
+    bool rth = (cmd[0] == 'r');
+    vehicle::Command c; c.name = cmd; c.tsMs = ts; c.ttlMs = ttl; c.local = false;
+    vehicle::Inputs vin2; vin2.nowMs = millis(); vin2.utcMs = utcMsNow();
+    VEHICLE_LOCK(); vehicle::CmdResult res = vehicleCore.command(c, vin2); VEHICLE_UNLOCK();
+    if (!res.ok) { sendAck(id, false, vehicle::errName(res.err)); return; }
+    // Die Sicherheitsschicht hat zugestimmt (scharf, Fahrgebiet, Kurs/Home). Jetzt die Navigation starten: Position muss im Gebiet liegen.
+    bool posOk = gps.hasFix() && gps.getSats() >= 4 && gps.getHdop() <= 5.0f;
+    nav::LL pos; pos.lat = gps.getLat(); pos.lon = gps.getLon();
+    nav::StartErr se;
+    NAV_LOCK();
+    se = !posOk ? nav::StartErr::NO_POS : (rth ? navi.startRth(pos) : navi.startMission(pos, navParams()));
+    NAV_UNLOCK();
+    if (se != nav::StartErr::OK) {
+      vehicle::Command st; st.name = "stop"; st.local = true;
+      VEHICLE_LOCK(); vehicleCore.command(st, vin2); VEHICLE_UNLOCK();
+      const char* er = "no_run"; const char* mg = "";
+      switch (se) {
+        case nav::StartErr::NO_MISSION: mg = "Kein Kurs geladen"; break;
+        case nav::StartErr::NO_FENCE: er = "no_fence"; break;
+        case nav::StartErr::NO_POS: mg = "Kein GPS-Fix (mindestens 4 Satelliten, HDOP 5 oder besser)"; break;
+        case nav::StartErr::OUTSIDE_FENCE: er = "outside_fence"; mg = "Das Boot liegt nicht im Fahrgebiet"; break;
+        case nav::StartErr::NO_HOME: mg = "Kein Home-Punkt gesetzt"; break;
+        case nav::StartErr::NO_ROUTE: er = "no_route"; mg = "Kein Weg im Fahrgebiet nach Home"; break;
+        default: break;
+      }
+      sendAck(id, false, er, mg);
+      return;
+    }
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "setLight")) {
+    int m = args["mode"] | -1;
+    if (!applyLight(m)) { sendAck(id, false, "invalid_arg", "Lichtmodus 0 bis 5"); return; }
+    lightSaved = false;                                           // von Hand gesetzt: der Kurs stellt es nicht mehr zurueck
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "setPumpMode")) {
+    const char* m = args["mode"] | "";
+    if (!strcmp(m, "auto")) pumpModeView = 0; else if (!strcmp(m, "on")) pumpModeView = 1; else if (!strcmp(m, "off")) pumpModeView = 2;
+    else { sendAck(id, false, "invalid_arg", "auto, on oder off"); return; }
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "setPumpSpeed")) {
+    double pc = args["percent"] | -1.0;
+    if (!params.set("pumpSpeed", pc)) { sendAck(id, false, "invalid_arg", "Die Pumpe foerdert erst ab 70 %, erlaubt 70 bis 100"); return; }
+    bool saved = saveSettings();
+    sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert", saved ? 1 : 0);
+    return;
+  }
+
+  if (!strcmp(cmd, "resetConsumption")) {
+    mahTotal = 0; whTotal = 0;
+    saveCounters();
+    sendEvent("info", "counter_reset", "Verbrauchszaehler zurueckgesetzt", "which", false, "consumption");
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "listMissions")) {
+    std::vector<std::string> names;
+    JsonDocument r;
+    r["id"] = id; r["ok"] = true;
+    JsonArray ma = r["missions"].to<JsonArray>();
+    if (sdStore.listDir("/kurse", names, 60)) {
+      for (auto& n : names) { size_t d = n.rfind(".txt"); if (d != std::string::npos) ma.add(n.substr(0, d)); }
+    }
+    r["current"] = missionId;
+    sendJson("ack", r, 1);
+    return;
+  }
+
+  if (!strcmp(cmd, "loadMission")) {
+    std::string mid = (const char*)(args["id"] | "");
+    if (navi.mode() != nav::Navigator::Mode::IDLE) { sendAck(id, false, "busy"); return; }
+    if (!loadMissionFile(mid)) { sendAck(id, false, "invalid_arg", "Kurs nicht gefunden"); return; }
+    saveActiveIndex();
+    sendAck(id, true);
+    return;
+  }
+
+  if (!strcmp(cmd, "deleteMission")) {
+    std::string mid = (const char*)(args["id"] | "");
+    if (!validId(mid) || !sdStore.removeFile(missionPath(mid).c_str())) { sendAck(id, false, "invalid_arg", "Kurs nicht gefunden"); return; }
+    sendAck(id, true);
+    return;
+  }
+
   sendAck(id, false, "unsupported", "Befehl ist in der Firmware noch nicht eingebaut");
 }
 
@@ -676,6 +1171,7 @@ static void mqttUpdate() {
   bool configured = !host.empty() && !user.empty() && pw.size() >= 20 && pw.rfind("CHANGE_ME", 0) != 0 && !boatId().empty();
   bool wantUp = configured && wifiWasUp && timeValid();
   if (!wantUp) {
+    mqttUpView = false;
     if (mqtt.started()) { mqtt.stop(); mqttWasUp = false; Serial.print("# MQTT gestoppt (WLAN, Uhrzeit oder Zugang fehlt)\r\n"); }
     return;
   }
@@ -691,6 +1187,7 @@ static void mqttUpdate() {
     return;
   }
   bool up = mqtt.connected();
+  mqttUpView = up;
   if (up && !mqttWasUp) {
     Serial.print("# MQTT verbunden\r\n");
     mqttTelemMs = 0;
@@ -895,6 +1392,16 @@ static void handleConsoleLine(String s) {
 void loop() {
     netUpdate();
     mqttUpdate();
+    {   // Verbrauch (mAh, Wh) aus dem INA226 aufsummieren; alle 5 Minuten auf die SD-Karte sichern
+      static uint32_t tCnt = 0, tSave = 0; static float lastSavedMah = 0;
+      if (tCnt == 0) { tCnt = millis(); tSave = millis(); }
+      if (millis() - tCnt >= 1000) {
+        float dt = (millis() - tCnt) / 1000.0f; tCnt = millis();
+        WIRE1_LOCK(); float v = batteryV(), a = currentMA(); WIRE1_UNLOCK();
+        if (a > 0 && v > 0) { mahTotal += a * dt / 3600.0f; whTotal += v * (a / 1000.0f) * dt / 3600.0f; }
+      }
+      if (millis() - tSave >= 300000) { tSave = millis(); if (fabsf(mahTotal - lastSavedMah) > 0.5f) { lastSavedMah = mahTotal; saveCounters(); } }
+    }
     // Konsole lesen
     static String consoleBuf;
     while (Serial.available() > 0) {

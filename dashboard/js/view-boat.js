@@ -610,6 +610,24 @@
      Null ist der Seespiegel am Home-Punkt, das Wasser bleibt eben bei y = 0. */
   const dems = new Map(), DEM_Z = 15, GRID = 16;
   const mercY = lat => { const r = lat * DEG; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+  /* Hoehenkacheln saeubern: Browser mit Schutz vor Canvas-Fingerabdruecken (zum Beispiel Brave) verfaelschen beim Auslesen einzelne Pixelwerte leicht.
+     Ein Fehler von 1 im Rotkanal sind aber 256 m Hoehe: das gibt die nadelfoermigen Spitzen in der Karte. Ein Pixel, das mehr als 30 m vom Median seiner
+     Nachbarn abweicht, wird durch diesen Median ersetzt (echtes Gelaende aendert sich zwischen zwei Pixeln, etwa 5 m, nie so stark). */
+  function cleanDem(h) {
+    const out = new Float32Array(h), nb = [];
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      nb.length = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!dj && !di) continue;
+        const jj = j + dj, ii = i + di;
+        if (jj >= 0 && jj < 256 && ii >= 0 && ii < 256) nb.push(h[jj * 256 + ii]);
+      }
+      nb.sort((a, b) => a - b);
+      const m = nb.length % 2 ? nb[(nb.length - 1) >> 1] : (nb[nb.length / 2 - 1] + nb[nb.length / 2]) / 2;
+      if (Math.abs(h[j * 256 + i] - m) > 30) out[j * 256 + i] = m;
+    }
+    return out;
+  }
   function getDem(z, x, y, cb) {
     const key = z + '/' + x + '/' + y; let d = dems.get(key);
     if (!d) {
@@ -619,7 +637,8 @@
         const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
         const px = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
         for (let k = 0; k < 65536; k++) h[k] = px[k * 4] * 256 + px[k * 4 + 1] + px[k * 4 + 2] / 256 - 32768;
-        d.h = h; d.cbs.splice(0).forEach(f => f(h));
+        const hc = cleanDem(cleanDem(h));              // zwei Durchgaenge: auch benachbarte Fehlpixel verschwinden
+        d.h = hc; d.cbs.splice(0).forEach(f => f(hc));
       };
       im.onerror = () => { dems.delete(key); };
       im.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;

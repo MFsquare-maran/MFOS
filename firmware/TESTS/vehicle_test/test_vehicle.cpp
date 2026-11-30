@@ -4,6 +4,7 @@
 #include "Vehicle.h"
 #include <stdio.h>
 #include <string.h>
+#include <cmath>
 
 using namespace vehicle;
 
@@ -200,14 +201,13 @@ static void werkstattmodus() {
     v.command(cmd("release", 0, 0, true), mk(t));
     CmdResult r = v.command(cmd("manual", 0, 0, true), mk(t));
     CHECK(r.ok && v.mode() == Mode::MANUAL, "lokal wieder manual (Werkstatt), ohne scharf");
-    // erste Dashboard-Verbindung beendet den Werkstattmodus
+    // Die Verbindung zum Dashboard beendet den Werkstattmodus NICHT mehr (nur ein gelungenes arm)
     o = run(v, t, 1500, true, 0, 50, false);
     CHECK(o.motorReleased, "wieder frei");
     o = run(v, t, 50, true, 40, 50, true);
-    CHECK(!v.workshop() && v.mode() == Mode::STOP && !v.armed() && o.throttlePct == 0, "Dashboard meldet sich: Werkstattmodus vorbei, STOP, nicht scharf");
-    r = v.command(cmd("manual", 0, 0, true), mk(t, true, 0, 50, true));
-    CHECK(!r.ok && r.err == Err::NOT_ARMED, "danach braucht manual wieder scharf");
-    CHECK(hasEvent(v, EventType::WORKSHOP_ENDED), "Ereignis workshop_ended");
+    CHECK(v.workshop() && v.mode() == Mode::MANUAL && o.throttlePct == 40, "Dashboard-Verbindung: Werkstattmodus bleibt, Funk fuehrt weiter");
+    o = run(v, t, 20000, true, 40, 50, false);
+    CHECK(v.workshop() && v.mode() == Mode::MANUAL, "im Werkstattmodus kein Verbindungs-Failsafe");
     // Neu: Sicherheitsbefehle und der Rueckweg nach Manuell vom Dashboard beenden den Werkstattmodus NICHT
     {
         Config c2; c2.workshopManual = true;
@@ -234,21 +234,73 @@ static void werkstattmodus() {
     CHECK(w.mode() == Mode::STOP && !w.workshop(), "ohne Flag kein Werkstattmodus");
 }
 
-static void nicht_gebaut() {
-    printf("Noch nicht gebaute Befehle\n");
-    Vehicle v;
-    v.setFenceValid(true);
+static void start_rth_soft() {
+    puts("start, rth, soft");
+    Config c; c.maxThrottlePct = 60;
+    Vehicle v(c);
     Inputs in = mk(0);
     CmdResult r = v.command(cmd("start"), in);
     CHECK(!r.ok && r.err == Err::NOT_ARMED, "start ohne scharf: not_armed");
+    v.setFenceValid(true);
     v.command(cmd("arm"), in);
     r = v.command(cmd("start"), in);
-    CHECK(!r.ok && r.err == Err::UNSUPPORTED, "start mit scharf: unsupported (nicht gebaut)");
+    CHECK(!r.ok && r.err == Err::NO_RUN, "start ohne Kurs: no_run");
     r = v.command(cmd("rth"), in);
-    CHECK(!r.ok && r.err == Err::UNSUPPORTED, "rth: unsupported");
-    r = v.command(cmd("gibtsnicht"), in);
+    CHECK(!r.ok && r.err == Err::NO_RUN, "rth ohne Home: no_run");
+    v.setMissionLoaded(true); v.setHomeSet(true);
+    r = v.command(cmd("start"), in);
+    CHECK(r.ok && v.mode() == Mode::AUTO, "start: Modus AUTO");
+    // Sollwerte der Navigation, begrenzt auf maxThrottle
+    Inputs t1 = mk(10, false, 0, 50, false); t1.navValid = true; t1.navThrottlePct = 80; t1.navRudderPct = 70;
+    Outputs o = v.tick(t1);
+    CHECK(o.escActive && o.motorReleased && o.throttlePct == 60 && o.rudderPct == 70, "AUTO: Navigation fuehrt, Gas begrenzt");
+    t1.navValid = false;
+    o = v.tick(t1);
+    CHECK(o.throttlePct == 0 && o.rudderPct == 50, "AUTO ohne gueltigen Sollwert: Gas 0, Ruder Mitte");
+    // die Fernsteuerung wirkt in AUTO nicht
+    Inputs rc = mk(20, true, 90, 10, false); rc.navValid = true; rc.navThrottlePct = 30; rc.navRudderPct = 55;
+    o = v.tick(rc);
+    CHECK(o.throttlePct == 30 && o.rudderPct == 55, "Fernsteuerung wirkt in AUTO nicht");
+    v.autoEnded(EventType::MISSION_DONE, "fertig");
+    CHECK(v.mode() == Mode::STOP && v.armed() && hasEvent(v, EventType::MISSION_DONE), "Navigation meldet Ende: STOP, bleibt scharf");
+    o = v.tick(mk(30));
+    CHECK(o.throttlePct == 0, "danach Gas 0");
+    r = v.command(cmd("rth"), in);
+    CHECK(r.ok && v.mode() == Mode::RTH, "rth: Modus RTH");
+    v.command(cmd("estop"), in);
+    o = v.tick(mk(40));
+    CHECK(v.mode() == Mode::ESTOP && o.throttlePct == 0, "NOT-AUS in RTH: sofort Gas 0");
+    v.command(cmd("release"), in);
+    r = v.command(cmd("start"), in);
+    CHECK(!r.ok && r.err == Err::NOT_ARMED, "nach NOT-AUS wieder nicht scharf");
+    // ohne Fahrgebiet
+    Vehicle w; w.setMissionLoaded(true); w.setHomeSet(true);
+    w.command(cmd("arm"), in);
+    CHECK(!w.armed(), "ohne Fahrgebiet kein arm");
+    // soft
+    Config c3; c3.maxThrottlePct = 100; c3.softHoldMs = 3000;
+    Vehicle s(c3); s.setFenceValid(true);
+    s.command(cmd("arm"), in);
+    r = s.command(cmd("setSoftSpeed", 1000000, 5000, false), mk(0));
+    CHECK(!r.ok && r.err == Err::WRONG_MODE, "setSoftSpeed ausserhalb SOFT: wrong_mode");
+    r = s.command(cmd("soft"), in);
+    CHECK(r.ok && s.mode() == Mode::SOFT && s.softKmh() == 0, "soft: Tempo beim Eintritt 0");
+    Command c1 = cmd("setSoftSpeed", 1000000, 5000, false); c1.value = 7.0f;
+    Inputs si = mk(1000, true, 0, 50, false); si.rcRudderPct = 80;
+    r = s.command(c1, si);
+    CHECK(r.ok, "setSoftSpeed 7 km/h");
+    o = s.tick(si);
+    CHECK(std::fabs(o.throttlePct - 50.0f) < 0.1f && o.rudderPct == 80, "SOFT: 7 von 14 km/h = 50 % Gas, Ruder vom Sender");
+    si.nowMs = 5000;
+    o = s.tick(si);
+    CHECK(o.throttlePct == 0 && s.mode() == Mode::SOFT, "ohne Erneuerung nach 3 s: Gas 0 (Modus bleibt)");
+    c1.value = 20.0f;
+    r = s.command(c1, mk(5000));
+    CHECK(!r.ok && r.err == Err::INVALID_ARG, "Tempo ueber dem Maximum: invalid_arg");
+    // Unbekannt und Namen
+    r = s.command(cmd("gibtsnicht"), in);
     CHECK(!r.ok && r.err == Err::UNSUPPORTED, "unbekannter Befehl: unsupported");
-    CHECK(strcmp(errName(Err::NO_FENCE), "no_fence") == 0 && strcmp(errName(Err::ESTOP_ACTIVE), "estop_active") == 0, "Fehlernamen wie im Vertrag");
+    CHECK(strcmp(errName(Err::NO_FENCE), "no_fence") == 0 && strcmp(errName(Err::OUTSIDE_FENCE), "outside_fence") == 0 && strcmp(errName(Err::NO_ROUTE), "no_route") == 0, "Fehlernamen wie im Vertrag");
 }
 
 int main() {
@@ -259,7 +311,7 @@ int main() {
     not_aus();
     verbindungsverlust();
     werkstattmodus();
-    nicht_gebaut();
+    start_rth_soft();
     printf("\n%d Prüfungen, %d Fehler\n", checks, fails);
     return fails ? 1 : 0;
 }

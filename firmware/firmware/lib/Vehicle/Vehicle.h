@@ -10,7 +10,9 @@
 //    Befehle arm, disarm, manual, stop, estop, release mit Vorbedingungen, Fehlercodes, Verfall (ts/ttl_ms)
 //    Nach dem Start: nicht scharf, Modus STOP. NOT-AUS wirkt sofort, release lässt entschärft.
 //    Ohne Fahrgebiet kein Scharfschalten. Funkverlust und Gas-oben-Sperre im Modus MANUAL. Verbindungsverlust zum Dashboard (failsafe).
-//  Noch NICHT umgesetzt: soft, start, rth, Testmodus, Tuning (Befehle antworten «unsupported»), Fahrgebiet speichern (setFence).
+//    start, rth, soft, setSoftSpeed (30.11.): Modus AUTO/RTH/SOFT. Die Sollwerte kommen von aussen (lib/Nav, Inputs.nav*), hier gelten nur die Schranken:
+//    scharf, kein NOT-AUS, Fahrgebiet gueltig, Kurs geladen, maxThrottle. Soft-Tempo verfaellt nach softHoldMs ohne Erneuerung.
+//  Noch NICHT umgesetzt: Testmodus, Tuning (Befehle antworten «unsupported»).
 //
 //  Werkstattmodus (befristet): Solange noch nie eine Dashboard-Verbindung da war UND cfg.workshopManual gesetzt ist, startet das Boot im
 //  Modus MANUAL ohne Scharfschalten, damit man an Land mit der Fernsteuerung fahren kann. Sobald die erste Dashboard-Verbindung da ist,
@@ -26,10 +28,10 @@ enum class Mode : uint8_t { STOP = 0, MANUAL, SOFT, AUTO, RTH, TUNE, ESTOP };
 // Fehlercodes wie in docs/schnittstelle.md Abschnitt 5 (dazu no_fence)
 enum class Err : uint8_t {
     NONE = 0, NO_RUN, WRONG_MODE, EXPIRED, NOT_ARMED, ARMED, ESTOP_ACTIVE, NOT_STOPPED, TEST_INACTIVE, TEST_ACTIVE,
-    OFFLINE_LINK, INVALID_ARG, NO_WIFI, BUSY, UNSUPPORTED, NO_FENCE
+    OFFLINE_LINK, INVALID_ARG, NO_WIFI, BUSY, UNSUPPORTED, NO_FENCE, OUTSIDE_FENCE, NO_ROUTE
 };
 
-enum class EventType : uint8_t { NONE = 0, ARMED, DISARMED, ESTOP, ESTOP_RELEASED, STOPPED, FAILSAFE, WORKSHOP_ENDED };
+enum class EventType : uint8_t { NONE = 0, ARMED, DISARMED, ESTOP, ESTOP_RELEASED, STOPPED, FAILSAFE, WORKSHOP_ENDED, MISSION_STARTED, MISSION_DONE, HOME_REACHED, GEOFENCE_EXIT };
 
 struct Event {
     EventType type = EventType::NONE;
@@ -42,6 +44,8 @@ struct Config {
     float    releasePct = 5.0f;           // Gashebel höchstens so hoch, damit der Motor frei wird
     uint32_t releaseHoldMs = 1000;        // so lange muss er so stehen
     bool     workshopManual = false;      // befristeter Werkstattmodus (siehe oben)
+    float    fullThrottleKmh = 14.0f;     // ANNAHME: Tempo bei 100 % Gas (Soft-Tempo -> Gas), nicht gemessen
+    uint32_t softHoldMs = 3000;           // Soft-Tempo gilt so lange nach dem letzten setSoftSpeed, danach Gas 0
 };
 
 // Befehl wie vom Dashboard: id, Name, ts (UTC ms) und ttl_ms. local = von der Konsole am Boot (kein Zeitstempel).
@@ -50,6 +54,7 @@ struct Command {
     int64_t     tsMs = 0;
     uint32_t    ttlMs = 0;
     bool        local = false;
+    float       value = 0;          // Zahlenargument (setSoftSpeed: km/h)
 };
 
 struct CmdResult {
@@ -64,6 +69,9 @@ struct Inputs {
     float    rcThrottlePct = 0;
     float    rcRudderPct = 50;
     bool     linkUp = false;   // Verbindung zum Dashboard steht (Server meldet sich)
+    bool     navValid = false; // Sollwert der Navigation (lib/Nav) gueltig
+    float    navThrottlePct = 0;
+    float    navRudderPct = 50;
 };
 
 struct Outputs {
@@ -82,6 +90,12 @@ public:
 
     // Fahrgebiet ist gesetzt und gültig (ohne Fahrgebiet kein Scharfschalten)
     void setFenceValid(bool valid) { fenceValid_ = valid; }
+    // Kurs geladen / Home gesetzt (Voraussetzung fuer start und rth)
+    void setMissionLoaded(bool v) { missionLoaded_ = v; }
+    void setHomeSet(bool v) { homeSet_ = v; }
+    // Die Navigation meldet das Ende (Mission fertig, Home erreicht, Fahrgebiet verlassen, kein Kurs ...): Modus STOP, bleibt scharf
+    void autoEnded(EventType ev, const char* reason);
+    float softKmh() const { return softKmh_; }
 
     CmdResult command(const Command& cmd, const Inputs& in);
     Outputs   tick(const Inputs& in);          // alle 10 ms aufrufen
@@ -98,7 +112,8 @@ public:
 
 private:
     Config cfg_;
-    bool   armed_ = false, estop_ = false, fenceValid_ = false, workshop_ = false;
+    bool   armed_ = false, estop_ = false, fenceValid_ = false, workshop_ = false, missionLoaded_ = false, homeSet_ = false;
+    float  softKmh_ = 0; uint32_t softMs_ = 0;
     Mode   mode_ = Mode::STOP;
     bool   motorReleased_ = false, escActive_ = false, failsafe_ = false;
     bool   linkEver_ = false;

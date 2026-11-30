@@ -53,6 +53,12 @@
     { id: 'lte', label: 'Funk', anchor: 'lte', prio: 6, gauge: 'none', f: () => s.net.active === 'wifi'
       ? { st: 'ok', val: `${s.net.wifi.rssi.toFixed(0)} dBm`, sub: `WLAN ${s.net.wifi.ssid}` }
       : { st: s.net.active === 'none' ? 'crit' : s.lte.dbm < -105 ? 'warn' : 'ok', val: s.net.active === 'lte' ? `${s.lte.dbm.toFixed(0)} dBm` : 'keine', sub: s.net.active === 'lte' ? `LTE ${s.lte.operator}` : '' } },
+    { id: 'rc', label: 'Sender', anchor: 'board', prio: 6.5, gauge: 'arc', f: () => {
+      if (M.source !== 'real' || !s.rc.known) return { st: 'idle', val: '–', sub: M.source === 'real' ? 'Boot meldet das noch nicht' : 'nur im Echtbetrieb', frac: 0 };
+      const leading = s.mode === 'MANUAL' || s.mode === 'SOFT';
+      const st = !s.rc.signal ? (leading ? 'crit' : 'idle') : leading && s.rc.quality < M.RC_WARN_PCT ? 'warn' : 'ok';
+      return { frac: s.rc.signal ? s.rc.quality / 100 : 0, st, val: s.rc.signal ? `${s.rc.quality} %` : 'kein Signal', sub: leading ? (st === 'warn' ? 'Schlechte Funkverbindung' : 'Sender führt') : 'Sender führt nicht', tip: 'Signalqualität der Fernsteuerung. Gewarnt wird nur in Manuell und Manuell Soft.' };
+    } },
     { id: 'rud', label: 'Ruder', anchor: 'rudder', prio: 7, gauge: 'none', f: () => { const a = (s.cmd.rudder - 50) / 50 * 60; return { st: 'idle', val: `${a > 0 ? '+' : ''}${a.toFixed(0)}°`, sub: a > 1 ? 'Steuerbord' : a < -1 ? 'Backbord' : 'Mitte' }; } },
     { id: 'prop', label: 'Antrieb', anchor: 'rotor', prio: 8, gauge: 'arc', f: () => ({ frac: s.cmd.throttle / 100, st: s.cmd.throttle > 0 ? 'ok' : 'idle', val: `${s.cmd.throttle.toFixed(0)} %`, sub: 'Soll Gas' }) },
     { id: 'pump', label: 'Kühlpumpe', anchor: 'pump', prio: 9, gauge: 'arc', f: () => {

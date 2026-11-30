@@ -125,7 +125,7 @@ Das Boot quittiert **innerhalb von 2 s** auf `mfos/<id>/ack`:
 {"id": "c-1a2b", "ok": false, "error": "not_armed", "msg": "Boot ist nicht scharf"}
 ```
 
-Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_active`, `not_stopped`, `test_inactive`, `test_active`, `offline_link` (Befehl braucht Verbindung), `invalid_arg`, `no_wifi`, `busy`, `unsupported`, `no_fence` (kein gültiges Fahrgebiet: ohne Fahrgebiet wird nicht scharf geschaltet, neu seit 30.11.).
+Fehlercodes: `outside_fence` (Wegpunkt oder Boot ausserhalb des Fahrgebiets), `no_route` (kein Weg im Fahrgebiet), `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_active`, `not_stopped`, `test_inactive`, `test_active`, `offline_link` (Befehl braucht Verbindung), `invalid_arg`, `no_wifi`, `busy`, `unsupported`, `no_fence` (kein gültiges Fahrgebiet: ohne Fahrgebiet wird nicht scharf geschaltet, neu seit 30.11.).
 
 | `cmd` | `args` | Vorbedingung | Wirkung |
 |---|---|---|---|
@@ -142,10 +142,15 @@ Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_act
 | `setLight` | `mode` 0–5 | – | Lichtmodus (Abschnitt 7) |
 | `setPumpMode` | `mode`: `auto`/`on`/`off` | – | Kühlpumpe |
 | `setPumpSpeed` | `percent` 10–100 | – | Drehzahl der Kühlpumpe |
-| `setMission` | `id`, `name`, `wps[]`, optional `part`, `parts` | – | Kurs speichern (Flash), höchstens 500 Wegpunkte. Wegpunkt: `{lat, lon}` oder `{home:true}`, dazu die **Abschnittseinstellungen** aus 6c. Ab 50 Punkten in Stücken senden (`part` 1…`parts`, Stücke in Reihenfolge, erst mit dem letzten gilt der Kurs). Lehnt ab: `too_many`, `outside_fence`, `invalid_arg` |
+| `setMission` | `id`, `name`, `wps[]`, optional `part`, `parts` | – | Kurs speichern (**SD-Karte** `/kurse/<id>.txt`, nicht Flash; `id` a-z, 0-9, `-`, `_`, bis 32 Zeichen), höchstens 500 Wegpunkte. Wegpunkt: `{lat, lon}` oder `{home:true}`, dazu die **Abschnittseinstellungen** aus 6c. Ab 50 Punkten in Stücken senden (`part` 1…`parts`, Stücke in Reihenfolge, erst mit dem letzten gilt der Kurs). Lehnt ab: `too_many`, `outside_fence`, `invalid_arg` |
 | `setActive` | `index` (ab 0) | Mission geladen | ab diesem Wegpunkt weiterfahren (Zähler der Runde auf 1, wenn `index` 0). Wirkt auch im Stillstand: `start` macht dort weiter |
 | `skip` | – | Mission geladen | Punkt überspringen (wie `setActive` mit dem nächsten, am Ende mit 0) |
-| `setHome` | `lat`, `lon` | – | Home-Punkt speichern |
+| `setHome` | `lat`, `lon` | nicht während einer Fahrt | Home-Punkt speichern (auf der SD-Karte). Liegt ein Fahrgebiet vor, muss Home darin liegen (`invalid_arg`). Die Telemetrie meldet ihn als `home_lat`/`home_lon` |
+| `getFence` | – | – | Quittung `{ok, poly:[{lat,lon}…], zones:[[…]]}` mit dem gespeicherten Fahrgebiet (das Dashboard holt es, wenn die Telemetrie `fence` > 0 meldet) |
+| `getMission` | – | – | Quittung `{ok, mission_id, name, count, active}` (nur die Eckdaten, die Punkte stehen auf der SD-Karte) |
+| `listMissions` | – | – | Quittung `{ok, missions:[id…], current}`: Kurse auf der SD-Karte (`/kurse/<id>.txt`) |
+| `loadMission` | `id` | nicht während einer Fahrt | Kurs von der SD-Karte laden (aktiver Punkt 1) |
+| `deleteMission` | `id` | – | Kurs von der SD-Karte löschen |
 | `setParams` | Objekt, nur die geänderten Schlüssel | – | Parameter speichern (Abschnitt 6). Das Boot prüft jeden Wert (Bereich, `pumpOn` mindestens 2 °C über `pumpOff`), übernimmt alles oder nichts und schreibt auf die SD-Karte. Die Quittung trägt `saved` (`false`: übernommen, aber nicht gespeichert). Textwerte und unbekannte Schlüssel gehören dem Dashboard und werden ignoriert; `telemetry` ist hier eine Zahl in ms |
 | `getParams` | – | – | Quittung `{id, ok:true, params:{…}, netMode, sd}` mit allen Parametern des Boots. Das Dashboard holt sie beim Verbinden (Stand 30.11.: Firmware kann es) |
 | `resetConsumption` | – | – | `bat_mah`, `bat_wh` auf 0, auch im Flash |

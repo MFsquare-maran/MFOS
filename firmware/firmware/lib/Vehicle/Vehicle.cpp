@@ -20,6 +20,8 @@ const char* errName(Err e) {
         case Err::BUSY:          return "busy";
         case Err::UNSUPPORTED:   return "unsupported";
         case Err::NO_FENCE:      return "no_fence";
+        case Err::OUTSIDE_FENCE: return "outside_fence";
+        case Err::NO_ROUTE:      return "no_route";
     }
     return "";
 }
@@ -162,13 +164,46 @@ CmdResult Vehicle::command(const Command& cmd, const Inputs& in) {
             lowActive_ = false;
             r.ok = true;
         }
-    } else if (strcmp(n, "start") == 0 || strcmp(n, "soft") == 0 || strcmp(n, "rth") == 0) {
+    } else if (strcmp(n, "start") == 0 || strcmp(n, "rth") == 0) {
+        bool rth = (n[0] == 'r');
         if (estop_) {
             r.err = Err::ESTOP_ACTIVE;
+        } else if (mode_ == Mode::TUNE) {
+            r.err = Err::WRONG_MODE;
+        } else if (!armed_) {
+            r.err = Err::NOT_ARMED;
+        } else if (!fenceValid_) {
+            r.err = Err::NO_FENCE;                      // ohne Fahrgebiet weder Start noch Return Home
+        } else if (rth ? !homeSet_ : !missionLoaded_) {
+            r.err = Err::NO_RUN;                        // kein Home bzw. kein Kurs
+        } else {
+            mode_ = rth ? Mode::RTH : Mode::AUTO;
+            motorReleased_ = true;                      // die Navigation gibt Gas; die Gashebel-Sperre gilt nur fuer die Fernsteuerung
+            escActive_ = true;
+            lowActive_ = false;
+            if (!rth) push(EventType::MISSION_STARTED, src);
+            r.ok = true;
+        }
+    } else if (strcmp(n, "soft") == 0) {
+        if (estop_) {
+            r.err = Err::ESTOP_ACTIVE;
+        } else if (mode_ == Mode::TUNE) {
+            r.err = Err::WRONG_MODE;
         } else if (!armed_) {
             r.err = Err::NOT_ARMED;
         } else {
-            r.err = Err::UNSUPPORTED;                   // noch nicht gebaut
+            mode_ = Mode::SOFT;
+            softKmh_ = 0; softMs_ = 0;                  // Tempo beim Eintritt 0
+            motorReleased_ = true; escActive_ = true; lowActive_ = false;
+            r.ok = true;
+        }
+    } else if (strcmp(n, "setSoftSpeed") == 0) {
+        if (mode_ != Mode::SOFT) {
+            r.err = Err::WRONG_MODE;
+        } else if (!(cmd.value >= 0.0f) || cmd.value > cfg_.fullThrottleKmh) {
+            r.err = Err::INVALID_ARG;
+        } else {
+            softKmh_ = cmd.value; softMs_ = in.nowMs; r.ok = true;
         }
     } else {
         r.err = Err::UNSUPPORTED;
@@ -176,17 +211,22 @@ CmdResult Vehicle::command(const Command& cmd, const Inputs& in) {
     return r;
 }
 
+void Vehicle::autoEnded(EventType ev, const char* reason) {
+    if (mode_ != Mode::AUTO && mode_ != Mode::RTH) return;
+    toStop(reason, false);
+    push(ev, reason);
+}
+
 Outputs Vehicle::tick(const Inputs& in) {
     // Verbindung zum Dashboard
     if (in.linkUp) {
         linkEver_ = true;
         lastLinkMs_ = in.nowMs;
-        endWorkshop();
-        failsafe_ = false;
+        failsafe_ = false;                              // der Werkstattmodus endet NICHT mehr durch die Verbindung, sondern erst durch ein gelungenes arm
     }
 
     // Verbindungsverlust: das Dashboard hat sich gemeldet und schweigt jetzt zu lange -> Stopp und entschärfen
-    if (!in.linkUp && linkEver_ && (uint32_t)(in.nowMs - lastLinkMs_) > cfg_.linkTimeoutMs) {
+    if (!workshop_ && !in.linkUp && linkEver_ && (uint32_t)(in.nowMs - lastLinkMs_) > cfg_.linkTimeoutMs) {
         bool aktiv = armed_ || (mode_ != Mode::STOP && mode_ != Mode::ESTOP);
         if (aktiv && !failsafe_) {
             failsafe_ = true;
@@ -218,7 +258,27 @@ Outputs Vehicle::tick(const Inputs& in) {
     Outputs out;
     out.escActive = escActive_;
     out.motorReleased = motorReleased_;
-    if (manualOk && in.rcSignal && motorReleased_) {
+    bool autoMode = (mode_ == Mode::AUTO || mode_ == Mode::RTH) && armed_ && !estop_;
+    bool softMode = (mode_ == Mode::SOFT) && armed_ && !estop_;
+    if (!autoMode && !softMode && (mode_ == Mode::AUTO || mode_ == Mode::RTH || mode_ == Mode::SOFT)) {
+        // Modus ohne scharf/mit NOT-AUS kann nicht bestehen (Sicherheitsnetz)
+        mode_ = estop_ ? Mode::ESTOP : Mode::STOP; motorReleased_ = false;
+    }
+    if (autoMode) {
+        out.motorReleased = true;
+        if (in.navValid) {
+            float t = in.navThrottlePct; if (t < 0.0f) t = 0.0f; if (t > cfg_.maxThrottlePct) t = cfg_.maxThrottlePct;
+            float ru = in.navRudderPct; if (ru < 0.0f) ru = 0.0f; if (ru > 100.0f) ru = 100.0f;
+            out.throttlePct = t; out.rudderPct = ru;
+        }                                       // sonst Gas 0 und Ruder Mitte (Standard von Outputs)
+    } else if (softMode) {
+        out.motorReleased = true;
+        bool fresh = softMs_ != 0 && (uint32_t)(in.nowMs - softMs_) <= cfg_.softHoldMs;
+        float t = fresh ? softKmh_ / cfg_.fullThrottleKmh * 100.0f : 0.0f;
+        if (t > cfg_.maxThrottlePct) t = cfg_.maxThrottlePct;
+        out.throttlePct = t;
+        if (in.rcSignal) { float ru = in.rcRudderPct; if (ru < 0.0f) ru = 0.0f; if (ru > 100.0f) ru = 100.0f; out.rudderPct = ru; }
+    } else if (manualOk && in.rcSignal && motorReleased_) {
         float t = in.rcThrottlePct;
         if (t < 0.0f) t = 0.0f;
         if (t > cfg_.maxThrottlePct) t = cfg_.maxThrottlePct;   // Schranke im Boot
