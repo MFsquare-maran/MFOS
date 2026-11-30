@@ -11,7 +11,7 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 - **WLAN, NTP-Uhrzeit, MQTT über `wss://mfos.mfsquare.ch:443/mqtt`** (Weg B, kein Loch im Router, Zertifikat gegen ISRG Root X1 geprüft, Hostname-Prüfung an). Dashboard-Seite «Echte Daten» über einen eigenen Dashboard-Benutzer (`MQTT_DASH_USER`/`MQTT_DASH_PASSWORD`), Passwort wird im Dashboard eingetippt.
 - **Einstellungen speichern:** Dashboard → `setParams` → Boot prüft, übernimmt, schreibt auf die SD-Karte (`/mfos.ini`) und liest sie nach dem Neustart wieder. Dashboard liest sie beim Verbinden zurück (`getParams`). WLAN, MQTT-Zugang, Boots-Kennung und Netzart lassen sich auch in der Konsole am Boot setzen.
 - **Fahrgebiet und Kurs** gehen vom Dashboard aufs Boot, liegen auf der SD-Karte (`/fence.txt`, `/kurse/<id>.txt`, `/aktiv.txt`) und kommen nach `reset` zurück.
-- **`arm` klappt mit Fahrgebiet**, Stopp, NOT-AUS, Manuell (Werkstattmodus), Licht, Pumpe (Regler 0 bis 100: 0 = aus, darüber 70 bis 100 % PWM), Leck-Sensor (Wasser auf den Sensor getan: Alarm im Boot und im Dashboard), Sender-Anzeige («Sender» im Kopf und als Karte, Warnung nur in Manuell und Manuell Soft), Tempo im Stand (Filter, geht auf 0).
+- **`arm` klappt mit Fahrgebiet**, Stopp, NOT-AUS, Manuell (Werkstattmodus), Licht, Pumpe (Regler 0 bis 100: 0 = aus, darüber 70 bis 100 % PWM; mit neuer Firmware und Dashboard Version 109 am 30.11. getestet), Leck-Sensor (Wasser auf den Sensor getan: Alarm im Boot und im Dashboard), Sender-Anzeige («Sender» im Kopf und als Karte, Warnung nur in Manuell und Manuell Soft), Tempo im Stand (Filter, geht auf 0).
 - Konsole am Boot (115200): Ausgabe ist im Ruhezustand still, `help` zeigt `sensors`, `watch <s>`, `rc <s>`, `params`, `set`, `save`, `wifi`, `mqtt`, `boat`, `net`, `reset`, `status`, `arm` usw.
 
 ### Gebaut, aber NICHT am Boot oder auf dem Wasser erprobt
@@ -21,7 +21,7 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 - **Kurs (Heading)** war nur drinnen ungültig (Magnetfeld 1,4 G statt 0,45 G); draussen und mit laufendem Motor ungemessen. Ohne gültigen Kurs und ohne Fahrt stoppt das Boot in AUTO/RTH nach 3 s.
 - **Verbindungs-Failsafe:** das Dashboard sendet alle 2 s `ping`, fehlt er länger als `linkTimeout` (10 s), stoppt das Boot und entschärft (nicht im Werkstattmodus). Verdeckte Browser-Tabs bremsen den Herzschlag: während einer Fahrt das Dashboard sichtbar lassen oder `linkTimeout` erhöhen.
 - **Verbindungsabbrüche des Dashboards** (Mosquitto: `exceeded timeout`, etwa nach 1 Minute): Ursache vermutlich gebremster Zeitgeber im Browser. Behoben mit Keepalive 90 s, schnellerem Neuaufbau (1 s) und 8 s Gnadenfrist. **Noch nicht bestätigt, ob es weg ist.**
-- **Spitzen in der 3D-Karte:** vermutlich Canvas-Verfälschung von Brave (Rotkanal ±1 = 256 m). Höhenkacheln werden jetzt gesäubert (Version 108). **Noch nicht bestätigt.**
+- **Spitzen in der 3D-Karte:** vermutlich Canvas-Verfälschung von Brave (Rotkanal ±1 = 256 m). Höhenkacheln werden jetzt gesäubert (Version 108). Dashboard Version 109 ist im Einsatz (Besitzer: «passt soweit»), ob die Spitzen weg sind, wurde nicht ausdrücklich bestätigt.
 - **Tempo-Filter, WLAN-Sparmodus aus, Seriennummer `seq` in der Telemetrie:** eingebaut, am Boot teils bestätigt (Stand 0).
 
 ### Entscheidungen von heute
