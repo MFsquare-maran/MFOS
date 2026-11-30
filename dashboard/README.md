@@ -2,7 +2,7 @@
 
 Weboberfläche zum Planen, Überwachen und Steuern des Modellboots. Reines HTML, CSS und JavaScript, **ohne Build-Schritt und ohne Framework**.
 
-**Stand: Mockup.** Alle Werte kommen aus einer Simulation (`js/state.js`). Die Anbindung ans echte Boot gibt es noch nicht. Was das Boot dafür können muss, steht im Abschnitt «Schnittstelle» unten und vollständig in [`../docs/schnittstelle.md`](../docs/schnittstelle.md).
+**Stand (30.11.2026):** Zwei Datenquellen, umschaltbar unter Einstellungen → Datenquelle. **Simulation** (`js/state.js`, Standard) und **Echte Daten** (`js/live.js`: MQTT über WebSocket mit TLS zu `wss://mfos.mfsquare.ch/mqtt`, eigener Dashboard-Benutzer, das Passwort tippt man im Dashboard ein und es wird nie ausgeliefert). Im Echtbetrieb steht die Simulation still, nicht gemeldete Werte zeigt das Dashboard als «–», Befehle gehen als JSON mit Quittung ans Boot, alle 2 s sendet es einen Herzschlag (`ping`) für den Verbindungs-Failsafe des Boots. Getestet mit dem echten Boot: Einstellungen, Fahrgebiet, Kurse, Licht, Pumpe, scharf, Stopp, NOT-AUS, Sender-Anzeige. Nur mit einer Attrappe geprüft: Start, Return Home, Soft. Was das Boot können muss und was es kann: [`../docs/firmware-aufgaben.md`](../docs/firmware-aufgaben.md), Übergabe: [`../docs/stand-und-naechste-schritte.md`](../docs/stand-und-naechste-schritte.md). Was das Boot dafür können muss, steht im Abschnitt «Schnittstelle» unten und vollständig in [`../docs/schnittstelle.md`](../docs/schnittstelle.md).
 
 ## Starten
 

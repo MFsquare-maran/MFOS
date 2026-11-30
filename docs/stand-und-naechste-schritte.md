@@ -1,6 +1,52 @@
 # Stand und nächste Schritte (Übergabe)
 
-**Stand: 28.11.2026.** Diese Datei fasst zusammen, wo das Projekt steht, was entschieden ist, was noch offen ist und wie man morgen weitermacht. Sie ersetzt keine anderen Dokumente, sie verweist darauf.
+**Stand: 30.11.2026 (Abend), siehe Abschnitt 0. Abschnitte 1 bis 7 stammen vom 28.11.2026.** Diese Datei fasst zusammen, wo das Projekt steht, was entschieden ist, was noch offen ist und wie man morgen weitermacht. Sie ersetzt keine anderen Dokumente, sie verweist darauf.
+
+## 0. Stand 30.11.2026 (Abend): Boot, Server und Dashboard sind verbunden
+
+Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11. und sind teils überholt (dort stand «Firmware kann die Schnittstelle nicht», «nur Simulation», «kein WLAN/MQTT»). Details zur Firmware: `docs/firmware-aufgaben.md`, zur Verbindung: `docs/verbindung-plan.md`, zu den Sensoren: `docs/sensor-kalibrierung.md`.
+
+### Am Boot und im Browser bestätigt (vom Besitzer geprüft)
+
+- **WLAN, NTP-Uhrzeit, MQTT über `wss://mfos.mfsquare.ch:443/mqtt`** (Weg B, kein Loch im Router, Zertifikat gegen ISRG Root X1 geprüft, Hostname-Prüfung an). Dashboard-Seite «Echte Daten» über einen eigenen Dashboard-Benutzer (`MQTT_DASH_USER`/`MQTT_DASH_PASSWORD`), Passwort wird im Dashboard eingetippt.
+- **Einstellungen speichern:** Dashboard → `setParams` → Boot prüft, übernimmt, schreibt auf die SD-Karte (`/mfos.ini`) und liest sie nach dem Neustart wieder. Dashboard liest sie beim Verbinden zurück (`getParams`). WLAN, MQTT-Zugang, Boots-Kennung und Netzart lassen sich auch in der Konsole am Boot setzen.
+- **Fahrgebiet und Kurs** gehen vom Dashboard aufs Boot, liegen auf der SD-Karte (`/fence.txt`, `/kurse/<id>.txt`, `/aktiv.txt`) und kommen nach `reset` zurück.
+- **`arm` klappt mit Fahrgebiet**, Stopp, NOT-AUS, Manuell (Werkstattmodus), Licht, Pumpe (Regler 0 bis 100: 0 = aus, darüber 70 bis 100 % PWM), Leck-Sensor (Wasser auf den Sensor getan: Alarm im Boot und im Dashboard), Sender-Anzeige («Sender» im Kopf und als Karte, Warnung nur in Manuell und Manuell Soft), Tempo im Stand (Filter, geht auf 0).
+- Konsole am Boot (115200): Ausgabe ist im Ruhezustand still, `help` zeigt `sensors`, `watch <s>`, `rc <s>`, `params`, `set`, `save`, `wifi`, `mqtt`, `boat`, `net`, `reset`, `status`, `arm` usw.
+
+### Gebaut, aber NICHT am Boot oder auf dem Wasser erprobt
+
+- **Start, Mission fahren, Return Home, Manuell Soft, Umweg im Gebiet, Stopp beim Verlassen des Gebiets** (`firmware/firmware/lib/Nav/`, PC-Tests: `firmware/TESTS/nav_test` 53, `vehicle_test` 80). Der Start im Trockenen (Motor ohne Last) steht als **nächster Test** an.
+- **Annahmen, nicht gemessen:** 14 km/h bei 100 % Gas, Reglerwerte (Kurs/40°, halbes Gas ab 60° Fehler), **Drehrichtung des Ruders** (Ruder über 50 % = Steuerbord), Temperaturschwellen der Kühlpumpe (ein 40 °C, aus 33 °C), Schwellen des Tempo-Filters (3 °/s, 0,03 g, 1,5 km/h).
+- **Kurs (Heading)** war nur drinnen ungültig (Magnetfeld 1,4 G statt 0,45 G); draussen und mit laufendem Motor ungemessen. Ohne gültigen Kurs und ohne Fahrt stoppt das Boot in AUTO/RTH nach 3 s.
+- **Verbindungs-Failsafe:** das Dashboard sendet alle 2 s `ping`, fehlt er länger als `linkTimeout` (10 s), stoppt das Boot und entschärft (nicht im Werkstattmodus). Verdeckte Browser-Tabs bremsen den Herzschlag: während einer Fahrt das Dashboard sichtbar lassen oder `linkTimeout` erhöhen.
+- **Verbindungsabbrüche des Dashboards** (Mosquitto: `exceeded timeout`, etwa nach 1 Minute): Ursache vermutlich gebremster Zeitgeber im Browser. Behoben mit Keepalive 90 s, schnellerem Neuaufbau (1 s) und 8 s Gnadenfrist. **Noch nicht bestätigt, ob es weg ist.**
+- **Spitzen in der 3D-Karte:** vermutlich Canvas-Verfälschung von Brave (Rotkanal ±1 = 256 m). Höhenkacheln werden jetzt gesäubert (Version 108). **Noch nicht bestätigt.**
+- **Tempo-Filter, WLAN-Sparmodus aus, Seriennummer `seq` in der Telemetrie:** eingebaut, am Boot teils bestätigt (Stand 0).
+
+### Entscheidungen von heute
+
+- MQTT über `wss` auf dem HTTPS-Port (Weg B). Kein Weg A, kein Stream auf 8883.
+- **LTE nur auf Dashboard-Befehl** (kostet Geld), Standard WLAN. **Nicht gebaut.** Weil der ESP32 nur 3 UARTs hat (USB, GPS, SBUS) und das Modem eine vierte bräuchte, wird bei aktivem LTE UART0 (USB) auf die Modem-Pins gelegt: dann keine USB-Ausgabe (`docs/verbindung-plan.md`). Ungeprüft.
+- Einstellungen, WLAN/MQTT-Zugang, Fahrgebiet, Kurse, Home, Zähler liegen auf der **SD-Karte** (Klartext, wer die Karte hat, hat die Passwörter).
+- Werkstattmodus (Flag `MFOS_WORKSHOP_MANUAL`, Standard 1): Boot startet im Funkmodus ohne scharf. Endet nur durch ein gelungenes `arm`; `stop`, `estop`, `disarm`, `manual`, `release` und ein gescheitertes `arm` beenden ihn nicht. Auf 0 setzen, wenn es nur noch den Normalbetrieb geben soll.
+- Akku: Prozent aus `battEmpty`/`battFull`, Voreinstellung 3S bis 6S LiPo im Dashboard. Die Zellenzahl des Boots ist nicht festgehalten (Spannung ca. 12 V, vermutlich 3S).
+
+### Server (Portainer): was zusätzlich zu Abschnitt 2 gesetzt sein muss
+
+`MQTT_WEBSOCKETS=true`, `MQTT_DASH_USER`, `MQTT_DASH_PASSWORD` (mindestens 20 Zeichen, nur Buchstaben und Ziffern). Beim Proxy Host «Websockets Support» an. Die CSP (`deploy/web/Caddyfile`) erlaubt `wss://mfos.mfsquare.ch`. Nach Änderungen am Dashboard die Dateien auf den Server bringen und Strg+F5.
+
+### So geht es weiter (Reihenfolge)
+
+1. **Start im Trockenen** (Propeller ab, GPS-Fix, im Fahrgebiet): Modus AUTO, Sollwerte in der Konsole (`watch 10`), Ruder dreht zum Wegpunkt, Stopp/NOT-AUS wirken.
+2. **Draussen:** Kurs (Heading) gültig? Feldstärke, mit Motor. Dann erst Wasser.
+3. **Wasser:** Ruderrichtung, Gas gegen Tempo (14 km/h prüfen), Reglerwerte, Verhalten beim Verlassen des Fahrgebiets, Return Home. Danach Temperaturschwellen der Pumpe.
+4. **Noch zu bauen:** Fahrtenprotokoll auf der SD-Karte (CSV pro Fahrt, auslesbar über das Dashboard, siehe `docs/verbindung-plan.md`), `getMission` mit Punkten, Failsafe-Aktion «Return Home» statt Stopp, Testmodus und Tuning in der Firmware (Befehle antworten noch `unsupported`), LTE, Backend (Speicherung, Anmeldung mit Zweitfaktor), Login/Logout (Abschnitt 4), mehrere Boote.
+5. **Aufräumen:** Firmware nie auf PlatformIO gebaut ausser durch den Besitzer. Bei Build-Fehlern die Meldung an die Sitzung geben.
+
+### PC-Tests (kein ESP nötig)
+
+`firmware/TESTS/vehicle_test` (Sicherheitsschicht), `nav_test` (Navigation), `settings_test` (INI, Parameter, Pumpe, Tempo-Filter). Aufrufe stehen in den READMEs.
 
 ## 1. Überblick
 
