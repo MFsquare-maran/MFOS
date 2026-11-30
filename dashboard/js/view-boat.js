@@ -675,6 +675,8 @@
       undefined, () => { tiles.fail.set(key, (tiles.fail.get(key) || 0) + 1); setTimeout(() => { if (!tl.dead) disposeTile(tl); }, 2500); });      // nochmal versuchen, aber hoechstens 3-mal
     tiles.cache.set(key, tl); return tl;
   }
+  // Home wurde verschoben (Echtbetrieb: erste GPS-Position): Hoehen-Nullpunkt und alle Kacheln neu, sonst steht das Boot ueber der alten Hoehe (Szene leer)
+  M.on('home', () => { tiles.base = null; tiles.baseWait.length = 0; tiles.list = []; [...tiles.cache.values()].forEach(disposeTile); boatW.init = false; userMoved = false; });
   function disposeTile(tl) { scene.remove(tl.mesh); tl.geo.dispose(); if (tl.mat.map) tl.mat.map.dispose(); tl.mat.dispose(); tl.dead = true; if (tiles.cache.get(tl.key) === tl) tiles.cache.delete(tl.key); }
   function updateTiles(now, under, tilt) {
     const on = !under && camera.position.y > 0.05;
@@ -732,7 +734,7 @@
     const tw = toWorld(s.pos), ex = Math.min(1.2, Math.max(0, now - sampleT)), vdr = s.speed / 3.6, kk = Math.min(1, dt * 3);
     tw.x -= Math.sin(s.heading * DEG) * vdr * ex; tw.z += Math.cos(s.heading * DEG) * vdr * ex;
     if (!boatW.init) { boatW.x = tw.x; boatW.z = tw.z; boatW.yaw = -s.heading * DEG; boatW.init = true; prevB.x = boatW.x; prevB.z = boatW.z; }
-    if (Math.hypot(tw.x - boatW.x, tw.z - boatW.z) > 25) { boatW.x = tw.x; boatW.z = tw.z; boatW.yaw = -s.heading * DEG; trail.pts.length = 0; prevB.x = boatW.x; prevB.z = boatW.z; }   // Standort wurde gesetzt: nicht hinfahren, springen
+    if (Math.hypot(tw.x - boatW.x, tw.z - boatW.z) > 25) { boatW.x = tw.x; boatW.z = tw.z; boatW.yaw = -s.heading * DEG; trail.pts.length = 0; prevB.x = boatW.x; prevB.z = boatW.z; userMoved = false; if (controls) view(curView); }   // Standort wurde gesetzt (oder die erste echte Position kam an): springen, und die Kamera mitnehmen, sonst bleibt sie am alten Ort und die Szene ist leer
     boatW.x += (tw.x - boatW.x) * kk; boatW.z += (tw.z - boatW.z) * kk;
     boatW.yaw += wrap180((-s.heading * DEG) * 180 / Math.PI - boatW.yaw * 180 / Math.PI) * DEG * kk;
     const mps = s.speed / 3.6, w = waveAt(boatW.x, boatW.z, now);

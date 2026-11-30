@@ -22,14 +22,16 @@
 
   let simBackup = null;
   function enterReal() {
-    if (!simBackup) simBackup = { mission: M.clone(s.mission), light: s.light, data: M.clone(s.data), track: s.track, history: s.history, mah: s.power.mah, wh: s.power.wh, eventLog: s.eventLog };
+    if (!simBackup) simBackup = { mission: M.clone(s.mission), light: s.light, data: M.clone(s.data), home: { ...s.home }, track: s.track, history: s.history, mah: s.power.mah, wh: s.power.wh, eventLog: s.eventLog };
     s.mission = { wps: [], active: 0, round: 1, sync: 'none', name: '–', courseId: null };
     s.light = 0; s.data = { today: 0, sinceReset: 0, total: 0, resetAt: Date.now(), dayKey: new Date().toDateString() };
+    L.homeSet = false;                       // Home = erste GPS-Position (das Boot kennt noch keinen Home-Punkt)
     s.track = []; s.history = []; s.eventLog = []; s.power.mah = 0; s.power.wh = 0; s.alarms = [];
     M.emit('mission'); M.emit('alarms'); M.emit('tick');
   }
   function leaveReal() {
     if (!simBackup) return;
+    s.home = simBackup.home;
     Object.assign(s, { mission: simBackup.mission, light: simBackup.light, data: simBackup.data, track: simBackup.track, history: simBackup.history, eventLog: simBackup.eventLog });
     s.power.mah = simBackup.mah; s.power.wh = simBackup.wh; simBackup = null;
     M.emit('mission'); M.emit('tick');
@@ -71,7 +73,7 @@
     const c = window.mqtt.connect(L.cfg.url, {
       username: L.cfg.user, password: pw, protocolVersion: 4, clean: true,
       clientId: 'mfos-dash-' + Math.random().toString(36).slice(2, 10),
-      keepalive: 30, reconnectPeriod: 5000, connectTimeout: 10000
+      keepalive: 30, reconnectPeriod: 1000, connectTimeout: 10000
     });
     L.client = c;
     c.on('connect', () => {
@@ -129,7 +131,12 @@
     if (L.lastTel && now - L.lastTel > 3000) M.log(`Telemetrie: ${((now - L.lastTel) / 1000).toFixed(1)} s Pause (Server-Verbindung stand: ${L.state === 'connected' ? 'ja' : 'nein'})`, 'warn');
     if (typeof d.seq === 'number') { if (L.seq != null && d.seq > L.seq + 1) M.log(`Telemetrie: ${d.seq - L.seq - 1} Paket(e) fehlen`, 'warn'); L.seq = d.seq; }
     L.lastTel = now;
-    if (num(d, 'lat') && num(d, 'lon')) s.pos = { lat: d.lat, lon: d.lon };
+    if (num(d, 'lat') && num(d, 'lon')) {
+      s.pos = { lat: d.lat, lon: d.lon };
+      // Die 3D-Szene misst alles ab Home. Das Boot kennt noch keinen Home-Punkt, und der Platzhalter liegt oft hunderte km entfernt (Szene leer):
+      // darum gilt die erste GPS-Position als Home, bis es einen echten Home-Punkt im Boot gibt.
+      if (!L.homeSet && d.fix !== false) { L.homeSet = true; s.home = { lat: d.lat, lon: d.lon }; M.log('Home = erste GPS-Position (das Boot kennt noch keinen Home-Punkt)', 'info'); M.emit('home'); }
+    }
     if (num(d, 'speed')) s.speed = d.speed;
     if (num(d, 'cmd_throttle') || num(d, 'cmd_rudder')) L.seen.cmd = true;
     if (num(d, 'cmd_throttle')) s.cmd.throttle = d.cmd_throttle;
@@ -165,7 +172,10 @@
     const now = Date.now(), m = /([\d.]+)\s*(ms|s)/.exec(String(s.params.telemetry)), iv = m ? (m[2] === 'ms' ? m[1] / 1000 : +m[1]) : 1;
     const fresh = now - L.lastTel < Math.max(6000, iv * 4000);
     const was = s.online;
-    s.online = L.state === 'connected' && L.boatOnline !== false && fresh;
+    // Kurze Unterbrechungen der Server-Verbindung (Neuaufbau) nicht sofort als «Boot offline» zeigen: bis 8 s Gnadenfrist, solange die Telemetrie nicht zu alt ist
+    if (L.state === 'connected') L.lastUp = now;
+    const linkOk = L.state === 'connected' || (L.state === 'connecting' && now - (L.lastUp || 0) < 8000);
+    s.online = linkOk && L.boatOnline !== false && fresh;
     if (was && !s.online) M.log(`Boot gilt als offline: ${L.state !== 'connected' ? 'Dashboard nicht mit dem Server verbunden' : L.boatOnline === false ? 'Boot hat «offline» gemeldet' : 'keine Telemetrie seit ' + ((now - L.lastTel) / 1000).toFixed(1) + ' s'}`, 'warn');
     s.now = now;
     if (s.online) s.lastSeen = L.lastTel;
