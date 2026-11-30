@@ -52,8 +52,8 @@
     { key: 'loopCount', group: 'Navigation', label: 'Runden', min: 0, max: 99, step: 1, def: 0, hint: '0 = endlos (nur wenn «wiederholen» an ist)' },
     { key: 'failsafe', group: 'Sicherheit', label: 'Bei Verbindungsverlust', type: 'select', options: ['Stopp', 'Return Home', 'Position halten'], def: 'Return Home' },
     { key: 'linkTimeout', group: 'Sicherheit', label: 'Verbindungs-Timeout', unit: 's', min: 3, max: 120, step: 1, def: 10 },
-    { key: 'battWarn', group: 'Akku', label: 'Warnschwelle', unit: 'V', min: 12, max: 17, step: 0.1, def: 14.4 },
-    { key: 'battCrit', group: 'Akku', label: 'Kritische Schwelle', unit: 'V', min: 12, max: 17, step: 0.1, def: 13.8 },
+    { key: 'battWarn', group: 'Akku', label: 'Warnschwelle', unit: 'V', min: 6, max: 17, step: 0.1, def: 14.4 },
+    { key: 'battCrit', group: 'Akku', label: 'Kritische Schwelle', unit: 'V', min: 6, max: 17, step: 0.1, def: 13.8 },
     { key: 'reserve', group: 'Akku', label: 'Reserve für Rückweg', unit: '%', min: 0, max: 80, step: 5, def: 25, hint: 'Anteil der Kapazität, der nach Kurs und Rückweg übrig bleiben soll (Checkliste)' },
     { key: 'battCap', group: 'Akku', label: 'Kapazität', unit: 'mAh', min: 500, max: 20000, step: 100, def: 5000 },
     { key: 'escWarn', group: 'Temperatur', label: 'ESC Warnung', unit: '°C', min: 30, max: 120, step: 1, def: 60 },
@@ -148,7 +148,7 @@
   setInterval(keepSave, 2000); window.addEventListener('pagehide', keepSave);
   // Datenquelle: 'sim' (Simulation) oder 'real' (echte Daten). Ein Backend gibt es noch nicht: bei 'real' bleibt das Dashboard offline.
   M.source = 'sim'; try { if (localStorage.getItem('mfos-source') === 'real') M.source = 'real'; } catch (e) { /* ignore */ }
-  if (M.source === 'real') s.sim.offline = true;
+  if (M.source === 'real') { s.sim.offline = true; s.online = false; }   // erst die Telemetrie (js/live.js) macht das Boot «online»
   M.sampleWps = sampleWps;
   // Wegpunkt {home:true} = "Home einbeziehen": loest sich immer zur aktuellen Home-Position auf
   const EXTRA = ['speed', 'radius', 'hold', 'light'];
@@ -188,6 +188,8 @@
 
   /* ---------- Simulationsschritt (1 s) ---------- */
   function step() {
+    // Echte Daten: die Simulation steht still, den Zustand liefert js/live.js aus der Telemetrie
+    if (M.source === 'real') { if (M.live) M.live.tick(); evalAlarms(); return; }
     const P = s.params, sim = s.sim;
     s.now += 1000;
     // ---- Verbindung waehlen: Auto = WLAN wenn gespeichert und erreichbar, sonst LTE ----
@@ -590,8 +592,9 @@
       M.source = src === 'real' ? 'real' : 'sim';
       try { localStorage.setItem('mfos-source', M.source); } catch (e) { /* ignore */ }
       s.sim.offline = M.source === 'real';
-      M.log(M.source === 'real' ? 'Datenquelle: echte Daten (noch kein Backend, keine Verbindung)' : 'Datenquelle: Simulation', 'warn');
-      M.toast(M.source === 'real' ? 'Echte Daten: noch kein Backend angeschlossen' : 'Simulation eingeschaltet', M.source === 'real' ? 'warn' : 'ok');
+      if (M.source === 'real') s.online = false;
+      M.log(M.source === 'real' ? 'Datenquelle: echte Daten' : 'Datenquelle: Simulation', 'warn');
+      M.toast(M.source === 'real' ? 'Echte Daten: Zugang unter Einstellungen eintragen' : 'Simulation eingeschaltet', M.source === 'real' ? 'warn' : 'ok');
       M.emit('source', M.source); M.emit('tick');
     },
     // Nur Simulation, nur zum Testen: Boot sofort an einen Ort setzen (springt, ohne hinzufahren). Kurs optional.

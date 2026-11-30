@@ -37,7 +37,9 @@ Alles Einstellbare kommt aus Variablen (Vorlage `deploy/.env.example`). In der C
 | `MQTT_BIND` | ja | – | LAN-Adresse dieses Servers für MQTT (nie `0.0.0.0`) |
 | `MQTT_PORT` | nein | `1883` | MQTT-Port auf diesem Server |
 | `DATA_DIR` | nein | `/serverdata/server/mfos-dashboard` | Datenordner auf dem Server (absoluter Pfad), siehe unten |
-| `MQTT_WEBSOCKETS` | nein | `false` | MQTT über WebSocket unter `/mqtt` (siehe Weg B) |
+| `MQTT_WEBSOCKETS` | nein | `false` | MQTT über WebSocket unter `/mqtt` (siehe Weg B). **Für das Boot nötig (entschieden: Weg B)** |
+| `MQTT_DASH_USER` | nein | `mfos-dash` | Benutzer des Dashboards im Browser (nur lesen und Befehle senden, nie Boot-Telemetrie schreiben) |
+| `MQTT_DASH_PASSWORD` | nein | leer | Passwort dazu, mindestens 20 Zeichen. **Leer = es gibt keinen Dashboard-Zugang** (das Dashboard bleibt bei der Simulation). Eigenes Passwort, nie dasselbe wie beim Boot. Man tippt es im Dashboard ein (Einstellungen → Datenquelle), es steht nie in den ausgelieferten Dateien |
 
 `WEB_PORT` und `MQTT_PORT` sind die Ports **auf diesem Server**, unter denen der Proxy den Stack erreicht. Die Ports **innerhalb** der Container (8080, 1883, 9001) bleiben fest, sie sind von aussen nicht sichtbar. Ändere die Ports nur, wenn sie auf dem Server schon belegt sind, und trage dann im Proxy denselben Port ein.
 

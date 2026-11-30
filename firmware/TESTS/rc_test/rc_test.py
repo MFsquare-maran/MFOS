@@ -52,6 +52,10 @@ class SerialSource(threading.Thread):
         self.lines = 0
         self.run_flag = True
         self.lock = threading.Lock()
+        try:                                                            # die Firmware ist still, bis man die Fernsteuer-Zeilen anfordert
+            self.ser.write(b"rc 3600\n")
+        except Exception:                                               # noqa: BLE001
+            pass
 
     def run(self):
         buf = b""
@@ -82,6 +86,7 @@ class SerialSource(threading.Thread):
     def stop(self):
         self.run_flag = False
         try:
+            self.ser.write(b"quiet\n")
             self.ser.close()
         except Exception:                                               # noqa: BLE001
             pass

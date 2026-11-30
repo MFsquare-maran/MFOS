@@ -27,6 +27,10 @@ public:
     // Kanalwert 0..100 % (geklemmt). channel ist 0-basiert (0 = Kanal 1).
     float getChannel(uint8_t channel);
 
+    // Wertebereich eines Kanals aus der Messung am Sender (Rohwerte): Anschlag unten, Mitte, Anschlag oben.
+    // Unten wird 0 %, die Mitte 50 %, oben 100 %. Ohne Aufruf gilt 172 / 991 / 1811 (SBUS-Standard).
+    void setChannelRange(uint8_t channel, uint16_t minRaw, uint16_t midRaw, uint16_t maxRaw);
+
     // Roher SBUS-Wert 0..2047 (für Debug und Kalibrierung).
     uint16_t getRaw(uint8_t channel);
 
@@ -95,6 +99,11 @@ private:
     // Zerlegt einen vollständigen, gültigen Frame in die 16 Kanäle.
     void decodeFrame();
 
-    // Rechnet einen rohen SBUS-Wert in 0..100 % um.
-    float rawToPercent(uint16_t raw);
+    // Bereich je Kanal (siehe setChannelRange)
+    uint16_t _rMin[NUM_CHANNELS];
+    uint16_t _rMid[NUM_CHANNELS];
+    uint16_t _rMax[NUM_CHANNELS];
+
+    // Rechnet einen rohen SBUS-Wert des Kanals in 0..100 % um.
+    float rawToPercent(uint8_t channel, uint16_t raw);
 };

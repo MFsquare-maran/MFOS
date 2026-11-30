@@ -21,6 +21,19 @@ check_pass() {   # Name, Wert
 : "${MQTT_BACKEND_USER:?MQTT_BACKEND_USER fehlt}"
 : "${MQTT_BACKEND_PASSWORD:?MQTT_BACKEND_PASSWORD fehlt}"
 
+# Dashboard-Zugang (optional): Ohne MQTT_DASH_PASSWORD gibt es ihn nicht und das Dashboard bleibt bei der Simulation.
+MQTT_DASH_USER="${MQTT_DASH_USER:-mfos-dash}"
+DASH_ON=false
+if [ -n "${MQTT_DASH_PASSWORD:-}" ]; then
+  DASH_ON=true
+  check_user MQTT_DASH_USER "$MQTT_DASH_USER"
+  check_pass MQTT_DASH_PASSWORD "$MQTT_DASH_PASSWORD"
+  [ "$MQTT_DASH_USER" != "$MQTT_BOAT_USER" ] && [ "$MQTT_DASH_USER" != "$MQTT_BACKEND_USER" ] && [ "$MQTT_DASH_USER" != "mfos-health" ] \
+    || fail "Das Dashboard braucht einen eigenen Benutzernamen (anders als Boot, Backend und mfos-health)"
+  [ "$MQTT_DASH_PASSWORD" != "$MQTT_BOAT_PASSWORD" ] && [ "$MQTT_DASH_PASSWORD" != "$MQTT_BACKEND_PASSWORD" ] \
+    || fail "Das Dashboard braucht ein eigenes Passwort"
+fi
+
 check_user MQTT_BOAT_USER "$MQTT_BOAT_USER"
 check_user MQTT_BACKEND_USER "$MQTT_BACKEND_USER"
 check_pass MQTT_BOAT_PASSWORD "$MQTT_BOAT_PASSWORD"
@@ -48,9 +61,22 @@ printf '%s' "$HEALTH_PASS" > "$RUN/health.pass"
 mosquitto_passwd -c -b "$RUN/passwd" "$MQTT_BOAT_USER" "$MQTT_BOAT_PASSWORD" >/dev/null
 mosquitto_passwd -b "$RUN/passwd" "$MQTT_BACKEND_USER" "$MQTT_BACKEND_PASSWORD" >/dev/null
 mosquitto_passwd -b "$RUN/passwd" mfos-health "$HEALTH_PASS" >/dev/null
+[ "$DASH_ON" = "true" ] && mosquitto_passwd -b "$RUN/passwd" "$MQTT_DASH_USER" "$MQTT_DASH_PASSWORD" >/dev/null
 chmod 0600 "$RUN/passwd"
 
 sed "s/__BACKEND_USER__/$MQTT_BACKEND_USER/g" /etc/mosquitto-tpl/acl.template > "$RUN/acl"
+# Dashboard: darf lesen, was die Boote melden, und Befehle senden. Mehr nicht (keine Boot-Telemetrie schreiben).
+if [ "$DASH_ON" = "true" ]; then
+  {
+    printf '\n# Dashboard im Browser\nuser %s\n' "$MQTT_DASH_USER"
+    echo "topic read mfos/+/telemetry"
+    echo "topic read mfos/+/status"
+    echo "topic read mfos/+/event"
+    echo "topic read mfos/+/ack"
+    echo "topic read mfos/+/tune"
+    echo "topic write mfos/+/cmd"
+  } >> "$RUN/acl"
+fi
 sed "s#__RUN__#$RUN#g" /etc/mosquitto-tpl/mosquitto.conf.template > "$RUN/mosquitto.conf"
 case "${MQTT_WEBSOCKETS:-false}" in
   true)  cat /etc/mosquitto-tpl/ws.template >> "$RUN/mosquitto.conf"; WS_INFO="an (Port 9001, nur im Docker-Netz)" ;;
@@ -59,7 +85,7 @@ case "${MQTT_WEBSOCKETS:-false}" in
 esac
 chmod 0600 "$RUN/acl" "$RUN/mosquitto.conf"
 
-unset MQTT_BOAT_PASSWORD MQTT_BACKEND_PASSWORD HEALTH_PASS
+unset MQTT_BOAT_PASSWORD MQTT_BACKEND_PASSWORD MQTT_DASH_PASSWORD HEALTH_PASS
 
-echo "Mosquitto startet (Klartext, TLS macht der Proxy). Boot-Benutzer: $MQTT_BOAT_USER, Backend-Benutzer: $MQTT_BACKEND_USER, WebSocket: $WS_INFO"
+echo "Mosquitto startet (Klartext, TLS macht der Proxy). Boot-Benutzer: $MQTT_BOAT_USER, Backend-Benutzer: $MQTT_BACKEND_USER, Dashboard-Benutzer: $([ "$DASH_ON" = "true" ] && echo "$MQTT_DASH_USER" || echo "aus"), WebSocket: $WS_INFO"
 exec mosquitto -c "$RUN/mosquitto.conf"

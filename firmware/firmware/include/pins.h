@@ -62,6 +62,16 @@
 
 
 // ===================================================================
+//  SD-Karte (TF-Karte auf der T-A7670G, SPI-Bus HSPI)  –  Einstellungen als INI-Datei
+//  GPIO2 und GPIO15 sind Strapping-Pins: nichts anderes daran anschliessen.
+// ===================================================================
+#define SD_MISO_PIN      2
+#define SD_MOSI_PIN     15
+#define SD_SCLK_PIN     14
+#define SD_CS_PIN       13
+
+
+// ===================================================================
 //  Uebersicht belegte GPIOs (Quick-Reference)
 // -------------------------------------------------------------------
 //   4  LTE PWRKEY          22  GPS TX
@@ -70,7 +80,7 @@
 //  19  I2C1 SDA (IMU)      26  LTE TX
 //  21  GPS RX              27  LTE RX
 //  32  I2C2 SDA            33  I2C2 SCL
-//  34  SBUS (in-only)       
+//  34  SBUS (in-only)      2/13/14/15  SD-Karte
 // ===================================================================
 
 // Fernsteuerung (SBUS): nur diese zwei Kanäle werden ausgewertet, alle anderen ignoriert (docs/schnittstelle.md Grundregel 6).

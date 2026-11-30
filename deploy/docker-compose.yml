@@ -50,6 +50,8 @@ services:
       MQTT_BACKEND_USER: ${MQTT_BACKEND_USER:-mfos-backend}
       MQTT_BACKEND_PASSWORD: ${MQTT_BACKEND_PASSWORD:?MQTT_BACKEND_PASSWORD fehlt}
       MQTT_WEBSOCKETS: ${MQTT_WEBSOCKETS:-false}
+      MQTT_DASH_USER: ${MQTT_DASH_USER:-mfos-dash}
+      MQTT_DASH_PASSWORD: ${MQTT_DASH_PASSWORD:-}
     ports:
       # Nur an der LAN-Adresse dieses Servers. NIEMALS 0.0.0.0 und nie eine Internet-Adresse:
       # Auf diesem Port gibt es kein TLS, Passwoerter gingen im Klartext durchs Netz.

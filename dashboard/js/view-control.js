@@ -167,13 +167,38 @@
     const tag = $('#srcTag'); tag.textContent = sim ? 'Simulation' : 'Echte Daten (offline)'; tag.className = 'tag ' + (sim ? 'warn' : '');
     $('#srcHint').textContent = sim
       ? 'Alle Werte sind simuliert. Der Standort des Boots lässt sich unten setzen.'
-      : 'Echte Daten brauchen ein Backend hinter dem Server (noch nicht gebaut). Bis dahin bleibt das Dashboard offline und zeigt nichts Neues.';
+      : 'Echte Werte vom Boot, über den Server. Befehle, die das Boot noch nicht kann, werden abgewiesen.';
     $('#srcSim').hidden = !sim;
+    $('#srcReal').hidden = sim;
+    if (!sim) renderLive();
     const wp = $('#sWp'), n = s.mission.wps.length, html = n ? s.mission.wps.map((w, i) => `<option value="${i}">WP ${i + 1}${w.home ? ' (Home)' : ''}</option>`).join('') : '<option value="">(kein Kurs)</option>';
     if (wp.dataset.h !== html) { wp.innerHTML = html; wp.dataset.h = html; }
     $('#sWpGo').disabled = !n;
     [['sLat', s.pos.lat], ['sLon', s.pos.lon]].forEach(([id, v]) => { const el = $('#' + id); if (document.activeElement !== el && !el.dataset.dirty) el.value = v.toFixed(5); });
   }
+  /* ---- Echte Daten: Zugang und Verbindungsstatus ---- */
+  const LV = { off: 'Nicht verbunden. Zugang eintragen und «Verbinden» drücken.', connecting: 'Verbindung wird aufgebaut …', connected: 'Mit dem Server verbunden.', error: '' };
+  function renderLive() {
+    const L = M.live; if (!L) return;
+    [['lvUrl', L.cfg.url], ['lvUser', L.cfg.user], ['lvId', L.cfg.id]].forEach(([id, v]) => { const el = $('#' + id); if (document.activeElement !== el && !el.dataset.dirty) el.value = v || ''; });
+    if (document.activeElement !== $('#lvRemember')) $('#lvRemember').checked = !!L.cfg.remember;
+    $('#lvPw').placeholder = L.hasPw() ? '(gespeichert, leer lassen = behalten)' : 'Passwort des Dashboard-Benutzers';
+    let t = L.state === 'error' ? 'Fehler: ' + L.error : LV[L.state];
+    if (L.state === 'connected') t += s.online ? ` Boot ist online${L.fw ? ' (Firmware ' + L.fw + ')' : ''}${L.sd === false ? ', aber ohne SD-Karte: Einstellungen werden nicht gespeichert' : ''}.` : (L.boatOnline === false ? ' Das Boot ist offline.' : ' Warte auf Telemetrie vom Boot …');
+    $('#lvStatus').textContent = t;
+    $('#lvDisconnect').disabled = L.state === 'off';
+  }
+  ['lvUrl', 'lvUser', 'lvId'].forEach(id => $('#' + id).addEventListener('input', e => { e.target.dataset.dirty = '1'; }));
+  $('#lvConnect').addEventListener('click', () => {
+    const L = M.live, pw = $('#lvPw').value || '';
+    const old = pw ? '' : (function () { try { return sessionStorage.getItem('mfos-live-pw') || localStorage.getItem('mfos-live-pw') || ''; } catch (e) { return ''; } })();
+    L.saveCfg({ url: $('#lvUrl').value.trim(), user: $('#lvUser').value.trim(), id: $('#lvId').value.trim().toLowerCase(), remember: $('#lvRemember').checked }, pw || old);
+    $('#lvPw').value = '';
+    ['lvUrl', 'lvUser', 'lvId'].forEach(id => { delete $('#' + id).dataset.dirty; });
+    L.connect(); renderLive();
+  });
+  $('#lvDisconnect').addEventListener('click', () => { M.live.disconnect(); renderLive(); });
+  M.on('live', () => { if (M.currentView === 'control') renderLive(); });
   const num = id => { const v = $('#' + id).value.trim(); return v === '' ? NaN : Number(v); };
   $('#srcMode').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b && b.dataset.src !== M.source) { M.actions.setSource(b.dataset.src); renderSrc(); } });
   ['sLat', 'sLon'].forEach(id => $('#' + id).addEventListener('input', e => { e.target.dataset.dirty = '1'; }));

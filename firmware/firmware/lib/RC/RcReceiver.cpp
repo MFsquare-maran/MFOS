@@ -12,6 +12,9 @@ RcReceiver::RcReceiver(uint8_t rxPin, HardwareSerial& serial)
     // Sicherer Startwert: alle Kanäle auf 0 %.
     for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
         _channels[i] = SBUS_MIN;
+        _rMin[i] = SBUS_MIN;
+        _rMax[i] = SBUS_MAX;
+        _rMid[i] = (uint16_t)((SBUS_MIN + SBUS_MAX) / 2);
     }
 }
 
@@ -122,7 +125,7 @@ float RcReceiver::getChannel(uint8_t channel) {
     if (channel >= NUM_CHANNELS) {
         return 0.0f;
     }
-    return rawToPercent(_channels[channel]);
+    return rawToPercent(channel, _channels[channel]);
 }
 
 uint16_t RcReceiver::getRaw(uint8_t channel) {
@@ -150,16 +153,27 @@ bool RcReceiver::isFrameLost() {
     return _frameLost;
 }
 
-float RcReceiver::rawToPercent(uint16_t raw) {
-    // Auf den gültigen Bereich klemmen.
-    if (raw < SBUS_MIN) {
-        raw = SBUS_MIN;
+void RcReceiver::setChannelRange(uint8_t channel, uint16_t minRaw, uint16_t midRaw, uint16_t maxRaw) {
+    if (channel >= NUM_CHANNELS || !(minRaw < midRaw && midRaw < maxRaw)) {
+        return;                              // ungültig: Standardwerte behalten
     }
-    if (raw > SBUS_MAX) {
-        raw = SBUS_MAX;
-    }
+    _rMin[channel] = minRaw;
+    _rMid[channel] = midRaw;
+    _rMax[channel] = maxRaw;
+}
 
-    float span  = (float)(SBUS_MAX - SBUS_MIN);
-    float value = (float)(raw - SBUS_MIN) / span * 100.0f;
-    return value;
+float RcReceiver::rawToPercent(uint8_t channel, uint16_t raw) {
+    uint16_t lo = _rMin[channel], mid = _rMid[channel], hi = _rMax[channel];
+    // Auf den gültigen Bereich klemmen.
+    if (raw < lo) {
+        raw = lo;
+    }
+    if (raw > hi) {
+        raw = hi;
+    }
+    // Zwei Hälften: unten bis Mitte = 0..50 %, Mitte bis oben = 50..100 %
+    if (raw <= mid) {
+        return (float)(raw - lo) / (float)(mid - lo) * 50.0f;
+    }
+    return 50.0f + (float)(raw - mid) / (float)(hi - mid) * 50.0f;
 }

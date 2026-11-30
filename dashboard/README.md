@@ -142,7 +142,7 @@ Bibliotheken kommen von einem CDN: Leaflet 1.9.4, Chart.js 4.4.1 mit Zoom-Plugin
 
 - Karte und Position (Greifensee) und die Beispiel-Wegpunkte sind Platzhalter.
 - Kartenkacheln: 3D-Szene von swisstopo (Luftbild, farbig, grau) mit Höhenkacheln von AWS (Terrarium); die Leaflet-Karten (Planer, Replay) von Esri (Dunkel, Hell, Satellit). OpenStreetMap geht nicht: Der Server sperrt Apps, die seine Tile-Regeln nicht erfüllen (Fehler 403).
-- Im Browser gespeichert (`localStorage`): Kurse (mit Home), aufgezeichnete Fahrten (letzte 15, mit Plan), Hell/Dunkel, Einheit km/h oder m/s, Datenquelle, Kartentyp der 3D-Szene, Zustand der Simulation (`mfos-state`: Home, Position, Kurs, Parameter, Pumpe, Licht, Verbindungsart, Fahrgebiet; nicht scharf und Modus), Planer-Entwurf, Fahrgebiet- und Suchgebiet-Entwurf.
+- Im Browser gespeichert (`localStorage`): Kurse (mit Home), aufgezeichnete Fahrten (letzte 15, mit Plan), Hell/Dunkel, Einheit km/h oder m/s, Datenquelle, Server-Zugang für «Echte Daten» (`mfos-live`: Adresse, Benutzer, Kennung; das Passwort nur bis zum Schliessen des Tabs in `sessionStorage`, mit «merken» in `localStorage`), Kartentyp der 3D-Szene, Zustand der Simulation (`mfos-state`: Home, Position, Kurs, Parameter, Pumpe, Licht, Verbindungsart, Fahrgebiet; nicht scharf und Modus), Planer-Entwurf, Fahrgebiet- und Suchgebiet-Entwurf.
 - Die Fahrten «Demo» im Replay und die Startwerte des LTE-Zählers sind erfunden.
 - Der Verlauf der Graphen liegt im Arbeitsspeicher (höchstens 5 Stunden) und ist nach einem Neuladen weg.
 - Demo-Regeln: Ein WLAN-Passwort mit «falsch» oder «wrong» schlägt fehl. Unter Status lassen sich Alarme, WLAN ausser Reichweite und ein Neustart des Boots auslösen.

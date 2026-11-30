@@ -1,0 +1,247 @@
+/* ===================================================================
+   live.js  –  Echte Daten vom Boot (MQTT über WebSocket mit TLS)
+   -------------------------------------------------------------------
+   Nur aktiv, wenn «Datenquelle: Echte Daten» gewählt ist. Dann liefert diese Datei den Zustand (MFOS.state) aus der
+   Telemetrie, und die Befehle gehen ueber MQTT an das Boot (docs/schnittstelle.md). Die Simulation steht still.
+   Zugang: eigener Dashboard-Benutzer am Broker (nur lesen + Befehle senden), NICHT die Zugangsdaten des Boots.
+   Das Passwort steht nie in den ausgelieferten Dateien: man tippt es unter Einstellungen → Datenquelle ein.
+   Es bleibt in sessionStorage (bis zum Schliessen des Tabs), nur mit «merken» in localStorage.
+   Befehle, die das Boot noch nicht kann, werden im Dashboard abgewiesen (statt zu tun, als ginge es).
+   =================================================================== */
+(function () {
+  'use strict';
+  const M = window.MFOS, s = M.state;
+  const KEY = 'mfos-live', PWKEY = 'mfos-live-pw';
+
+  const L = (M.live = { state: 'off', error: '', boatOnline: null, lastTel: 0, rtt: 0, client: null, cfg: {}, sd: null, fw: '' });
+  const pending = new Map();
+
+  /* ---------- Zugang (Adresse, Benutzer, Kennung gemerkt; Passwort nur auf Wunsch) ---------- */
+  function loadCfg() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { /* ignore */ }
+    L.cfg = {
+      url: c.url || (location.protocol === 'https:' ? `wss://${location.host}/mqtt` : ''),
+      user: c.user || 'mfos-dash', id: c.id || 'mfos', remember: !!c.remember
+    };
+  }
+  L.saveCfg = (cfg, pw) => {
+    L.cfg = { ...L.cfg, ...cfg };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(L.cfg));
+      sessionStorage.removeItem(PWKEY); localStorage.removeItem(PWKEY);
+      if (pw) (L.cfg.remember ? localStorage : sessionStorage).setItem(PWKEY, pw);
+    } catch (e) { /* ignore */ }
+  };
+  const getPw = () => { try { return sessionStorage.getItem(PWKEY) || localStorage.getItem(PWKEY) || ''; } catch (e) { return ''; } };
+  L.hasPw = () => !!getPw();
+  loadCfg();
+
+  const topic = leaf => `mfos/${L.cfg.id}/${leaf}`;
+  const setState = (st, err = '') => { L.state = st; L.error = err; M.emit('live'); };
+
+  /* ---------- Verbindung ---------- */
+  L.connect = function () {
+    L.disconnect(true);
+    if (!window.mqtt) return setState('error', 'MQTT-Bibliothek nicht geladen');
+    const pw = getPw();
+    if (!L.cfg.url || !/^wss:\/\//.test(L.cfg.url)) return setState('error', 'Adresse muss mit wss:// beginnen (nur verschlüsselt)');
+    if (!L.cfg.user || !pw) return setState('error', 'Benutzer und Passwort fehlen');
+    if (!/^[a-z0-9][a-z0-9_-]{2,31}$/.test(L.cfg.id)) return setState('error', 'Boots-Kennung ungültig');
+    setState('connecting');
+    const c = window.mqtt.connect(L.cfg.url, {
+      username: L.cfg.user, password: pw, protocolVersion: 4, clean: true,
+      clientId: 'mfos-dash-' + Math.random().toString(36).slice(2, 10),
+      keepalive: 30, reconnectPeriod: 5000, connectTimeout: 10000
+    });
+    L.client = c;
+    c.on('connect', () => {
+      setState('connected');
+      [['telemetry', 0], ['status', 1], ['event', 1], ['ack', 1], ['tune', 1]].forEach(([leaf, qos]) => c.subscribe(topic(leaf), { qos }));
+      M.log('Dashboard mit dem Server verbunden', 'ok');
+      setTimeout(L.fetchParams, 800);
+    });
+    c.on('close', () => { if (L.state === 'connected') M.log('Verbindung zum Server getrennt', 'warn'); if (L.state !== 'error') setState('connecting'); L.boatOnline = null; });
+    c.on('error', e => { const m = String((e && e.message) || e); setState('error', /not authorized|bad user/i.test(m) ? 'Server lehnt Benutzer oder Passwort ab' : m); });
+    c.on('message', (t, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMessage(t.split('/')[2], d); });
+  };
+  L.disconnect = function (silent) {
+    if (L.client) { try { L.client.end(true); } catch (e) { /* ignore */ } L.client = null; }
+    pending.forEach(p => p.done({ ok: false, error: 'offline' })); pending.clear();
+    L.boatOnline = null;
+    if (!silent) setState('off');
+  };
+
+  /* ---------- Eingehende Nachrichten ---------- */
+  const LEVEL = { info: 'info', ok: 'ok', warn: 'warn', crit: 'crit' };
+  let lastPow = 0;
+  function onMessage(leaf, d) {
+    if (leaf === 'telemetry') return onTel(d);
+    if (leaf === 'status') {
+      const was = L.boatOnline; L.boatOnline = d.online !== false;
+      if (was !== L.boatOnline) { M.log(L.boatOnline ? 'Boot ist online' : 'Boot ist offline', L.boatOnline ? 'ok' : 'crit'); M.emit('tick'); }
+      if (L.boatOnline && was !== true) setTimeout(L.fetchParams, 500);
+      return;
+    }
+    if (leaf === 'event') {
+      const text = d.text || d.code || 'Ereignis';
+      M.log(text, LEVEL[d.level] || 'info');
+      if (d.code === 'wifi_result') {
+        const wf = s.net.wifi, ok = d.args && d.args.ok;
+        if (ok) { wf.state = 'ok'; wf.saved = true; wf.error = ''; } else { wf.state = wf.saved ? 'ok' : 'none'; wf.error = 'Das Boot konnte sich nicht verbinden, der alte Zugang bleibt.'; }
+        M.toast(text, ok ? 'ok' : 'crit'); M.emit('net');
+      }
+      if (d.code === 'estop') s.endReason = 'NOT-AUS';
+      if (d.code === 'stopped') s.endReason = 'Manuell gestoppt';
+      if (d.code === 'disarmed') s.endReason = 'Entschärft';
+      if (d.code === 'failsafe') s.endReason = 'Verbindungsverlust';
+      M.emit('tick'); return;
+    }
+    if (leaf === 'ack') {
+      const p = pending.get(d.id); if (p) p.done(d);
+    }
+  }
+  const num = (o, k) => (typeof o[k] === 'number' && isFinite(o[k]));
+  function onTel(d) {
+    const now = Date.now(), dt = L.lastTel ? Math.min(5, (now - L.lastTel) / 1000) : 0;
+    L.lastTel = now;
+    if (num(d, 'lat') && num(d, 'lon')) s.pos = { lat: d.lat, lon: d.lon };
+    if (num(d, 'speed')) s.speed = d.speed;
+    if (num(d, 'heading')) s.heading = d.heading;
+    if (num(d, 'roll')) s.roll = d.roll;
+    if (num(d, 'pitch')) s.pitch = d.pitch;
+    if (num(d, 'bat_v')) s.power.v = d.bat_v;
+    if (num(d, 'bat_a')) s.power.a = d.bat_a;
+    if (num(d, 'bat_w')) s.power.w = d.bat_w;
+    if (num(d, 'bat_mah')) s.power.mah = d.bat_mah; else if (dt) s.power.mah += Math.max(0, s.power.a) * 1000 * dt / 3600;   // sonst lokal aufsummiert (nur seit dem Öffnen)
+    if (num(d, 'bat_wh')) s.power.wh = d.bat_wh; else if (dt) s.power.wh += Math.max(0, s.power.w) * dt / 3600;
+    if (num(d, 'temp_hull')) s.temps.hull = d.temp_hull;
+    if (num(d, 'temp_esc')) s.temps.esc = d.temp_esc;
+    if (num(d, 'pressure')) s.pressure = d.pressure;
+    if (typeof d.leak === 'boolean') s.leak = d.leak;
+    if (typeof d.mode === 'string' && M.MODES[d.mode]) s.mode = d.mode;
+    if (typeof d.armed === 'boolean') s.armed = d.armed;
+    if (typeof d.fix === 'boolean') s.gps.fix = d.fix;
+    if (num(d, 'sats')) s.gps.sats = d.sats;
+    if (num(d, 'hdop')) s.gps.hdop = d.hdop;
+    if (typeof d.pump_on === 'boolean') s.pump.on = d.pump_on;
+    if (typeof d.sd === 'boolean') L.sd = d.sd;
+    if (typeof d.fw === 'string') L.fw = d.fw;
+    if (d.link === 'wifi' || d.link === 'lte') s.net.active = d.link;
+    if (typeof d.wifi_ssid === 'string') Object.assign(s.net.wifi, { ssid: d.wifi_ssid, saved: !!d.wifi_ssid, state: d.wifi_ssid ? 'ok' : 'none', rssi: num(d, 'wifi_rssi') ? d.wifi_rssi : s.net.wifi.rssi, ip: d.wifi_ip || s.net.wifi.ip });
+    if (L.boatOnline === null) L.boatOnline = true;
+    liveTick();
+  }
+
+  /* ---------- Takt (1 Hz, aus state.js step()) ---------- */
+  function liveTick() {
+    const now = Date.now(), m = /([\d.]+)\s*(ms|s)/.exec(String(s.params.telemetry)), iv = m ? (m[2] === 'ms' ? m[1] / 1000 : +m[1]) : 1;
+    const fresh = now - L.lastTel < Math.max(6000, iv * 4000);
+    s.online = L.state === 'connected' && L.boatOnline !== false && fresh;
+    s.now = now;
+    if (s.online) s.lastSeen = L.lastTel;
+    s.latency = L.rtt;
+  }
+  L.tick = function () {
+    liveTick();
+    if (!s.online) return;
+    if (s.gps.fix && s.pos) {
+      s.track.push({ lat: s.pos.lat, lon: s.pos.lon }); if (s.track.length > 4000) s.track.shift();
+    }
+    s.history.push({ t: s.now, v: s.power.v, a: s.power.a, w: s.power.w, esc: s.temps.esc, hull: s.temps.hull, p: s.pressure, roll: s.roll, pitch: s.pitch, speed: s.speed });
+    if (s.history.length > 18000) s.history.shift();
+  };
+
+  /* ---------- Befehle mit Quittung ---------- */
+  const ERR = {
+    expired: 'Befehl abgelaufen', not_armed: 'Boot ist nicht scharf', armed: 'Boot ist scharf', estop_active: 'NOT-AUS ist aktiv', wrong_mode: 'falscher Modus',
+    invalid_arg: 'Wert ungültig', unsupported: 'im Boot noch nicht eingebaut', busy: 'Boot ist beschäftigt', no_fence: 'kein Fahrgebiet', offline: 'keine Verbindung',
+    timeout: 'keine Antwort vom Boot', no_run: 'nicht möglich', not_stopped: 'Boot ist nicht gestoppt', offline_link: 'braucht Verbindung', no_wifi: 'kein WLAN'
+  };
+  L.cmd = function (name, args = {}, ttl = 8000) {
+    return new Promise(res => {
+      if (!L.client || L.state !== 'connected') return res({ ok: false, error: 'offline' });
+      const id = 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t0 = Date.now();
+      const timer = setTimeout(() => { pending.delete(id); res({ ok: false, error: 'timeout' }); }, 4000);
+      pending.set(id, { done: r => { clearTimeout(timer); pending.delete(id); L.rtt = Date.now() - t0; res(r); } });
+      L.client.publish(topic('cmd'), JSON.stringify({ id, cmd: name, args, ts: Date.now(), ttl_ms: ttl }), { qos: 1 });
+    });
+  };
+  const report = (label, r) => {
+    if (r.ok) { M.toast(`${label} – vom Boot bestätigt`, 'ok'); M.log(`Befehl: ${label} – bestätigt`, 'ok'); }
+    else { const t = (ERR[r.error] || r.error) + (r.msg ? ` (${r.msg})` : ''); M.toast(`${label}: ${t}`, 'crit'); M.log(`Befehl: ${label} – ${t}`, 'crit'); }
+    return r.ok;
+  };
+
+  /* ---------- Parameter vom Boot holen und umrechnen ---------- */
+  const TEL = ['100 ms', '200 ms', '500 ms', '1 s', '2 s', '5 s', '10 s'];
+  const telMs = v => { const m = /([\d.]+)\s*(ms|s)/.exec(String(v)); return m ? Math.round(m[2] === 'ms' ? +m[1] : +m[1] * 1000) : 1000; };
+  L.fetchParams = function () {
+    if (L.state !== 'connected') return;
+    L.cmd('getParams').then(r => {
+      if (!r.ok || !r.params) return;
+      M.PARAM_DEFS.forEach(d => {
+        const v = r.params[d.key]; if (v == null) return;
+        if (d.key === 'telemetry') { const lbl = TEL.find(x => telMs(x) === Math.round(v)); if (lbl) s.params.telemetry = lbl; }
+        else if (d.type === 'bool') s.params[d.key] = !!v;
+        else if (d.type !== 'select') s.params[d.key] = v;
+      });
+      if (r.netMode) s.net.mode = r.netMode;
+      if (typeof r.sd === 'boolean') L.sd = r.sd;
+      s.paramSync = 'ok'; M.log('Einstellungen vom Boot gelesen', 'info'); M.emit('params'); M.emit('net');
+    });
+  };
+
+  /* ---------- Aktionen im Echtbetrieb ---------- */
+  const real = {
+    sendParams(p) {
+      const args = {};
+      M.PARAM_DEFS.forEach(d => {
+        const v = p[d.key]; if (v == null) return;
+        if (d.key === 'telemetry') args.telemetry = telMs(v);
+        else if (d.type === 'bool') args[d.key] = !!v;
+        else if (d.type === 'select') return;                 // Text-Auswahl (Verbindungsverlust-Aktion) gehört heute dem Dashboard
+        else args[d.key] = Number(v);
+      });
+      s.paramSync = 'pending'; M.emit('params');
+      return L.cmd('setParams', args).then(r => {
+        s.paramSync = 'ok';
+        if (r.ok) { s.params = { ...M.clone(p) }; if (r.saved === false) M.toast('Übernommen, aber das Boot konnte nicht auf die SD-Karte speichern', 'warn'); }
+        M.emit('params'); return report('Einstellungen', r);
+      });
+    },
+    setNetMode(mode) {
+      return L.cmd('setNetMode', { mode }).then(r => { if (r.ok) { s.net.mode = mode; M.emit('net'); } return report('Verbindungsart', r); });
+    },
+    setWifi(ssid, pass) {
+      if (!ssid) return M.toast('Bitte den WLAN-Namen eingeben', 'warn');
+      if (pass.length < 8) return M.toast('WLAN-Passwort: mindestens 8 Zeichen (WPA2)', 'warn');
+      s.net.wifi.state = 'connecting'; s.net.wifi.error = ''; M.emit('net');
+      return L.cmd('setWifi', { ssid, password: pass }).then(r => {
+        if (!r.ok) { s.net.wifi.state = s.net.wifi.saved ? 'ok' : 'none'; M.emit('net'); }
+        return report('WLAN senden', r);                       // das Ergebnis kommt später als Ereignis wifi_result
+      });
+    },
+    forgetWifi() { return L.cmd('forgetWifi').then(r => { if (r.ok) { s.net.wifi = { ssid: '', saved: false, state: 'none', rssi: -60, ip: '', error: '' }; M.emit('net'); } return report('WLAN vergessen', r); }); },
+    stop() { return L.cmd('stop', {}, 5000).then(r => report('Stopp', r)); },
+    disarm() { return L.cmd('disarm', {}, 5000).then(r => report('Entschärfen', r)); },
+    estop() { return L.cmd('estop', {}, 5000).then(r => report('NOT-AUS', r)); }
+  };
+  const QUIET = ['testEnd', 'tuneLeave', 'tuneEnter'];     // werden beim Seitenwechsel automatisch gerufen: im Echtbetrieb nichts tun, keine Meldung
+  const KEEP = ['setSource', 'simSetPos'];
+  Object.keys(M.actions).forEach(k => {
+    if (KEEP.includes(k)) return;
+    const orig = M.actions[k];
+    M.actions[k] = function (...a) {
+      if (M.source !== 'real') return orig.apply(this, a);
+      if (real[k]) return real[k](...a);
+      if (QUIET.includes(k)) return false;
+      M.toast('Dieser Befehl ist im Boot noch nicht eingebaut (Echtbetrieb)', 'warn');
+      return false;
+    };
+  });
+
+  /* ---------- Start ---------- */
+  M.on('source', src => { if (src === 'real') { if (L.hasPw()) L.connect(); } else L.disconnect(); });
+  if (M.source === 'real' && L.hasPw()) setTimeout(L.connect, 0);
+})();

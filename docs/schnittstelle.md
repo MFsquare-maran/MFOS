@@ -123,7 +123,7 @@ Das Boot quittiert **innerhalb von 2 s** auf `mfos/<id>/ack`:
 {"id": "c-1a2b", "ok": false, "error": "not_armed", "msg": "Boot ist nicht scharf"}
 ```
 
-Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_active`, `not_stopped`, `test_inactive`, `test_active`, `offline_link` (Befehl braucht Verbindung), `invalid_arg`, `no_wifi`, `busy`, `unsupported`.
+Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_active`, `not_stopped`, `test_inactive`, `test_active`, `offline_link` (Befehl braucht Verbindung), `invalid_arg`, `no_wifi`, `busy`, `unsupported`, `no_fence` (kein gültiges Fahrgebiet: ohne Fahrgebiet wird nicht scharf geschaltet, neu seit 30.11.).
 
 | `cmd` | `args` | Vorbedingung | Wirkung |
 |---|---|---|---|
@@ -144,7 +144,8 @@ Fehlercodes: `no_run`, `wrong_mode`, `expired`, `not_armed`, `armed`, `estop_act
 | `setActive` | `index` (ab 0) | Mission geladen | ab diesem Wegpunkt weiterfahren (Zähler der Runde auf 1, wenn `index` 0). Wirkt auch im Stillstand: `start` macht dort weiter |
 | `skip` | – | Mission geladen | Punkt überspringen (wie `setActive` mit dem nächsten, am Ende mit 0) |
 | `setHome` | `lat`, `lon` | – | Home-Punkt speichern |
-| `setParams` | Objekt, nur die geänderten Schlüssel | – | Parameter speichern (Abschnitt 6) |
+| `setParams` | Objekt, nur die geänderten Schlüssel | – | Parameter speichern (Abschnitt 6). Das Boot prüft jeden Wert (Bereich, `pumpOn` mindestens 2 °C über `pumpOff`), übernimmt alles oder nichts und schreibt auf die SD-Karte. Die Quittung trägt `saved` (`false`: übernommen, aber nicht gespeichert). Textwerte und unbekannte Schlüssel gehören dem Dashboard und werden ignoriert; `telemetry` ist hier eine Zahl in ms |
+| `getParams` | – | – | Quittung `{id, ok:true, params:{…}, netMode, sd}` mit allen Parametern des Boots. Das Dashboard holt sie beim Verbinden (Stand 30.11.: Firmware kann es) |
 | `resetConsumption` | – | – | `bat_mah`, `bat_wh` auf 0, auch im Flash |
 | `resetLteData` | – | – | `data_lte_mb_reset` auf 0 |
 | `setNetMode` | `mode`: `auto`/`lte`/`wifi` | `wifi` nur mit gespeichertem, verbundenem WLAN | Verbindungsart (Abschnitt 10) |
@@ -191,8 +192,8 @@ Parameter gehören dem Boot (Flash) und werden mit `setParams` geändert. Das Bo
 | `pumpOn` | °C | 40 | 20–90 | Boot | Kühlpumpe ein ab dieser ESC-Temperatur (Modus `auto`) |
 | `pumpOff` | °C | 33 | 15–85 | Boot | Pumpe aus unter dieser Temperatur; muss kleiner sein als `pumpOn` |
 | `telemetry` | Text | `1 s` | `100 ms`, `200 ms`, `500 ms`, `1 s`, `2 s`, `5 s`, `10 s` | Boot | Sendeintervall der schnellen Werte |
-| `battWarn` | V | 14.4 | 12–17 | Dashboard | Akku-Warnung (4S-Akku angenommen) |
-| `battCrit` | V | 13.8 | 12–17 | Dashboard, Boot | kritisch; das Boot soll hier handeln (offen, siehe 13) |
+| `battWarn` | V | 14.4 | 6–17 | Dashboard | Akku-Warnung (4S-Akku angenommen) |
+| `battCrit` | V | 13.8 | 6–17 | Dashboard, Boot | kritisch; das Boot soll hier handeln (offen, siehe 13) |
 | `battCap` | mAh | 5000 | 500–20000 | Dashboard | für die Restlaufzeit |
 | `escWarn` | °C | 60 | 30–120 | Dashboard | ESC-Warnung |
 | `escCrit` | °C | 75 | 30–120 | Dashboard, Boot | kritisch; das Boot soll hier Gas reduzieren (offen) |
