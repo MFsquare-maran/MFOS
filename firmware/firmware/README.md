@@ -28,7 +28,7 @@ firmware/
 │   ├── Lights/           Lichtmodi 0–5 über den PCA9685
 │   ├── PCA9685/          Treiber-Wrapper für den PWM-Baustein (Lichter, Pumpe)
 │   ├── Pump/             Kühlpumpe (Kanal 4)
-│   └── RC/               SBUS-Empfänger Radiolink R12DSM, 16 Kanäle
+│   └── RC/               SBUS-Empfänger Radiolink R10DS, 10 Kanäle (SBUS-Frame trägt 16)
 ├── src/MAIN/main.cpp     Hauptfirmware
 ├── src/TEST/main.cpp     Selbsttest aller Komponenten, nur zum Prüfen gedacht
 └── test/                 (leer)

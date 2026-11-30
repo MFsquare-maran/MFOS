@@ -6,7 +6,7 @@ Ein **Modellboot mit Elektronik**, das autonom fahren kann: Man gibt ihm Koordin
 - **Dashboard** (`dashboard/`): Weboberfläche zum Planen, Überwachen und Steuern. Heute läuft sie mit **simulierten Daten** (Mockup), die Anbindung ans echte Boot fehlt noch.
 
 ```
-   Fernsteuerung (Radiolink R12DSM, SBUS)
+   Fernsteuerung (Radiolink R10DS, SBUS)
           │ Funk
           ▼
 ┌─────────────────────────┐   LTE (A7670E)   ┌───────────────┐   Browser   ┌───────────────┐

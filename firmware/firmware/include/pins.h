@@ -58,7 +58,7 @@
 // ===================================================================
 //  RC-Eingang
 // ===================================================================
-#define SBUS_PIN         34        // SBUS von Radiolink R12DSM (input-only, RX treibt Pin)
+#define SBUS_PIN         34        // SBUS von Radiolink R10DS (input-only, RX treibt Pin)
 
 
 // ===================================================================
@@ -73,5 +73,7 @@
 //  34  SBUS (in-only)       
 // ===================================================================
 
-#define ThrottleChannel 1
-#define RudderChannel 0
+// Fernsteuerung (SBUS): nur diese zwei Kanäle werden ausgewertet, alle anderen ignoriert (docs/schnittstelle.md Grundregel 6).
+// Index 0-basiert: 0 = Kanal 1, 1 = Kanal 2.
+#define ThrottleChannel 1   // Kanal 2: Gas (MANUAL)
+#define RudderChannel 0     // Kanal 1: Ruder (MANUAL und SOFT)

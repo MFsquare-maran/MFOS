@@ -6,7 +6,9 @@ RcReceiver::RcReceiver(uint8_t rxPin, HardwareSerial& serial)
       _index(0),
       _failsafe(true),
       _frameLost(true),
-      _lastFrameMs(0) {
+      _lastFrameMs(0), _lostEma(0.0f), _linkBad(false),
+      _winStartMs(0), _winFrames(0), _winGood(0), _winMaxGapMs(0),
+      _lq(0.0f), _rate(0.0f), _maxGap(0), _framesTotal(0) {
     // Sicherer Startwert: alle Kanäle auf 0 %.
     for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
         _channels[i] = SBUS_MIN;
@@ -17,6 +19,7 @@ void RcReceiver::begin() {
     // SBUS: 100000 Baud, 8 Datenbits, gerade Parität, 2 Stoppbits, invertiert.
     // txPin = -1, da nichts zum Empfänger gesendet wird.
     _serial.begin(SBUS_BAUD, SERIAL_8E2, _rxPin, -1, true);
+    _winStartMs = millis();
 }
 
 void RcReceiver::update() {
@@ -40,12 +43,43 @@ void RcReceiver::update() {
                 // wir synchronisieren beim nächsten Startbyte neu.
                 if (_frame[SBUS_FRAME_SIZE - 1] == SBUS_FOOTER) {
                     decodeFrame();
-                    _lastFrameMs = millis();
+                    uint32_t now = millis();
+                    if (_lastFrameMs != 0) {
+                        uint32_t gap = now - _lastFrameMs;
+                        if (gap > 65535) gap = 65535;
+                        if (gap > _winMaxGapMs) _winMaxGapMs = (uint16_t)gap;
+                    }
+                    _lastFrameMs = now;
+                    _framesTotal++;
+                    _winFrames++;
+                    if (!_frameLost && !_failsafe) _winGood++;
                 }
             }
         }
     }
+
+    // Fenster von 1 s abschliessen (auch ohne Frames, damit die Qualität auf 0 fällt)
+    uint32_t nowMs = millis();
+    uint32_t elapsed = nowMs - _winStartMs;
+    if (elapsed >= LINK_WINDOW_MS) {
+        _rate = _winFrames * 1000.0f / (float)elapsed;
+        _lq   = (_winFrames > 0) ? 100.0f * (float)_winGood / (float)_winFrames : 0.0f;
+        // Pause seit dem letzten Frame mitzählen: bleibt der Empfänger stumm, wächst sie
+        uint32_t sinceLast = (_lastFrameMs != 0) ? (nowMs - _lastFrameMs) : elapsed;
+        if (sinceLast > 65535) sinceLast = 65535;
+        _maxGap = (_winMaxGapMs > sinceLast) ? _winMaxGapMs : (uint16_t)sinceLast;
+        _winStartMs = nowMs;
+        _winFrames = 0;
+        _winGood = 0;
+        _winMaxGapMs = 0;
+    }
 }
+
+// Kam seit mehr als einer Sekunde kein Frame, gilt die Funkstrecke als tot (Qualität und Rate 0), auch wenn das Fenster noch nicht abgelaufen ist.
+float    RcReceiver::getLinkQuality() { return (_lastFrameMs != 0 && millis() - _lastFrameMs <= LINK_WINDOW_MS) ? _lq : 0.0f; }
+float    RcReceiver::getFrameRate()   { return (_lastFrameMs != 0 && millis() - _lastFrameMs <= LINK_WINDOW_MS) ? _rate : 0.0f; }
+uint16_t RcReceiver::getMaxGapMs()    { return _maxGap; }
+uint32_t RcReceiver::getFramesTotal() { return _framesTotal; }
 
 void RcReceiver::decodeFrame() {
     // 16 Kanäle à 11 Bit aus den Bytes 1..22 entpacken.
@@ -71,6 +105,17 @@ void RcReceiver::decodeFrame() {
     //   Bit 3 (0x08) = Failsafe aktiv
     _frameLost = (_frame[23] & 0x04) != 0;
     _failsafe  = (_frame[23] & 0x08) != 0;
+
+    // Anteil verlorener Frames als gleitender Mittelwert (Zeitkonstante etwa 90 ms). Der Empfänger markiert bei Funkverlust nur
+    // die MEISTEN Frames als verloren (im Test etwa 89 %), nicht alle, und hält die letzten Werte, bis er nach etwa 1,4 s Failsafe meldet.
+    // Darum zählt der Anteil, nicht eine lückenlose Folge. Mit Hysterese, damit das Signal nicht flattert.
+    float lost = (_frameLost || _failsafe) ? 1.0f : 0.0f;
+    _lostEma += LOST_EMA_ALPHA * (lost - _lostEma);
+    if (_lostEma > LOST_ENTER) {
+        _linkBad = true;
+    } else if (_lostEma < LOST_EXIT) {
+        _linkBad = false;
+    }
 }
 
 float RcReceiver::getChannel(uint8_t channel) {
@@ -89,7 +134,8 @@ uint16_t RcReceiver::getRaw(uint8_t channel) {
 
 bool RcReceiver::hasSignal() {
     bool recent = (millis() - _lastFrameMs) < SIGNAL_TIMEOUT_MS;
-    if (recent && !_failsafe) {
+    // Der Empfänger meldet Failsafe erst nach etwa 1,4 s. Überwiegend verlorene Frames gelten schon nach etwa 100 ms als Funkverlust.
+    if (recent && !_failsafe && !_linkBad) {
         return true;
     } else {
         return false;

@@ -11,6 +11,8 @@ firmware/firmware/        PlatformIO, ESP32 (Arduino). include/pins.h = zentrale
 firmware/TESTS/           Testwerkzeuge für die Sensoren (nicht die Hauptfirmware)
   test_imu/               Test-Firmware LSM9DS1 (Rohdaten per USB und Bluetooth) + tools/ (Auswertung, Kalibrierung)
   test_kompass/           Referenzsensor WT9011, ESP32-Bridge (BLE), cube_server (Python): Test-Assistent /assistent, Lage /boot
+  rc_test/                Test der Fernsteuerung (SBUS) mit der Hauptfirmware: python rc_test.py --port COMxx, schreibt einen Bericht
+  hw_test/                Hardware-Test mit der Test-Firmware MFOS_hwtest (firmware/firmware/src/HWTEST): Servo, Motor, Strom, Temperaturen, LEDs, Pumpe, GPS in einem Skript, python hw_test.py --port COMxx
 dashboard/                HTML/CSS/JS ohne Build, Mockup mit Simulation (js/state.js)
 deploy/                   Server als Docker-Compose-Stack für Portainer (siehe unten)
   docker-compose.yml      mosquitto (MQTT, Klartext), web (Caddy, Passwortschutz, Dashboard), hinter einem Reverse Proxy
@@ -118,6 +120,7 @@ Befehlsform: `{"id","cmd","args","ts","ttl_ms"}`. Das Dashboard berechnet Akku-P
 6. WLAN-Passwörter nie anzeigen, protokollieren oder zurücksenden.
 7. Die Firmware verbindet nie ohne Prüfung des Serverzertifikats (kein «unsicher»-Modus), auch nicht zum Testen.
 8. Keine Zugangsdaten, Schlüssel oder `.env` ins Repository.
+9. **Die Fernsteuerung steuert nur Gas und Ruder im Modus `MANUAL` und nur das Ruder im Modus `SOFT`.** Keine Pumpe, keine Lichter, kein NOT-AUS, kein Scharfschalten, kein Moduswechsel per Sender. **Das Dashboard hat immer Vorrang** und der Sender kann seine Befehle nie aufheben oder die Kontrolle übernehmen (`docs/schnittstelle.md` Grundregel 6). Stand der Firmware (30.11., nicht gebaut): Pumpe und Lichter werden nicht mehr vom Sender geschaltet, Gas und Ruder gehen nur im Modus `MANUAL` durch (Startmodus, bis es die Dashboard-Anbindung gibt), `SOFT`, scharf, NOT-AUS und der Vorrang des Dashboards fehlen noch.
 
 ## Regeln für die Arbeit hier
 

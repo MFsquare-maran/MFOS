@@ -1,6 +1,6 @@
 # Schnittstelle Boot ↔ Dashboard
 
-**Status:** Entwurf 0.2 (28.11.2026; neu seit 0.1: Abschnitt 6a Tuning, 6b Fahrgebiet mit Sperrflächen, 6c Planer, Checkliste 8a, Befehle `setFence`, `setActive`, `skip`, `setMission` mit Abschnittswerten und in Stücken, Parameter `loopCount` und `reserve`). Das Dashboard (`dashboard/`) setzt diese Schnittstelle bereits als Simulation um (`dashboard/js/state.js`). Die Firmware (`firmware/`) setzt davon noch nichts um, siehe `firmware/README.md`.
+**Status:** Entwurf 0.3 (30.11.2026; neu seit 0.2: Grundregel 6 «Rolle der Fernsteuerung und Vorrang des Dashboards», NOT-AUS nicht mehr per Fernsteuerung, Abschnitt 9 Punkt 8 neu. Das Dashboard und `state.js` sind dafür noch nicht angepasst.) Entwurf 0.2 (28.11.2026; neu seit 0.1: Abschnitt 6a Tuning, 6b Fahrgebiet mit Sperrflächen, 6c Planer, Checkliste 8a, Befehle `setFence`, `setActive`, `skip`, `setMission` mit Abschnittswerten und in Stücken, Parameter `loopCount` und `reserve`). Das Dashboard (`dashboard/`) setzt diese Schnittstelle bereits als Simulation um (`dashboard/js/state.js`). Die Firmware (`firmware/`) setzt davon noch nichts um, siehe `firmware/README.md`.
 
 Dieses Dokument ist die **einzige Quelle der Wahrheit** für alles, was zwischen Boot und Dashboard fliesst. Wer eine Seite ändert, ändert hier den Vertrag und danach beide Seiten.
 
@@ -11,6 +11,7 @@ Dieses Dokument ist die **einzige Quelle der Wahrheit** für alles, was zwischen
 3. **Befehle verfallen.** Jeder Befehl trägt eine Lebensdauer (`ttl_ms`). Das Boot führt abgelaufene Befehle nicht aus. Es holt nach einem Verbindungsabbruch nichts nach.
 4. **Einheiten:** Geschwindigkeit in **km/h**, Winkel in **Grad**, Temperatur in **°C**, Druck in **hPa**, Strom **A**, Spannung **V**, Leistung **W**, Ladung **mAh**, Energie **Wh**, Datenvolumen **MB**. Zeit als **UTC in Millisekunden seit 1970** (`t`). Die Anzeige in m/s rechnet nur das Dashboard.
 5. **Sollwerte sind keine Rückmeldung.** `cmd_throttle` und `cmd_rudder` sind das, was das Boot an ESC und Servo ausgibt. Eine Stellungsrückmeldung der Aktoren gibt es nicht.
+6. **Rolle der Fernsteuerung und Vorrang des Dashboards (Entscheidung 30.11.).** Die Fernsteuerung (SBUS) steuert **nur Gas und Ruder im Modus `MANUAL`** und **nur das Ruder im Modus `SOFT`** (dort kommt das Tempo vom Dashboard; bestätigt 30.11.). Sie hat **keine andere Funktion**: keine Pumpe, keine Lichter, kein NOT-AUS, kein Scharfschalten, kein Moduswechsel. Das **Dashboard hat immer Vorrang**: Ein Befehl vom Dashboard (`estop`, `stop`, `disarm`, `rth`, Moduswechsel) gilt sofort und kann von der Fernsteuerung nicht aufgehoben oder übernommen werden. Ein Zugriff des Senders auf Gas oder Ruder in `AUTO`, `RTH`, `STOP` oder `TUNE` wird **ignoriert** und übernimmt nie die Kontrolle. Mit `manual` gibt das Dashboard die Fernsteuerung frei, mit jedem anderen Modus nimmt es sie wieder weg. **Benutzte Kanäle:** nur **Kanal 1 = Ruder** und **Kanal 2 = Gas** (`ThrottleChannel` und `RudderChannel` in `firmware/firmware/include/pins.h`, 0-basiert 0 und 1). Alle anderen Kanäle des SBUS-Frames werden **nicht ausgewertet**. Vom Empfänger ist nur die **eine SBUS-Leitung** (plus Strom und Masse) zum ESP32 nötig. Die PWM-Ausgänge des Empfängers bleiben unbenutzt.
 
 ## 2. Transport
 
@@ -96,7 +97,7 @@ Die Firmware liefert **keine** Alarme, Prozentwerte (Akku), Restlaufzeit, Distan
 |---|---|---|
 | `boot` | Boot gestartet (immer nicht scharf) | `reason` |
 | `armed`, `disarmed` | Scharf-Zustand geändert | `reason` |
-| `estop`, `estop_released` | NOT-AUS ausgelöst oder freigegeben | `source`: `dashboard`, `rc`, `boat` |
+| `estop`, `estop_released` | NOT-AUS ausgelöst oder freigegeben | `source`: `dashboard`, `boat` (nicht mehr `rc`, siehe Grundregel 6) |
 | `mission_started` | Mission begonnen | `id`, `name` |
 | `mission_done` | letzter Wegpunkt erreicht, Schleife aus | – |
 | `home_reached` | Return Home abgeschlossen | – |
@@ -297,12 +298,12 @@ Das Dashboard zeigt sie bei jedem «Scharf schalten» (Live und Tuning). Sie ist
 ## 9. Sicherheitsanforderungen an die Firmware
 
 1. **Nicht scharf nach dem Einschalten.** `armed` ist nach jedem Start und nach jedem NOT-AUS `false`, auch nach einem Watchdog-Reset.
-2. **NOT-AUS hat Vorrang** vor allem anderen, auch vor einem laufenden Test. Er sollte zusätzlich per Fernsteuerung (SBUS-Schalter) auslösbar sein. Ablauf: Gas 0, Ruder Mitte, Pumpe und Lichter unverändert, `armed = false`.
+2. **NOT-AUS hat Vorrang** vor allem anderen, auch vor einem laufenden Test. Er kommt **nur vom Dashboard oder vom Boot selbst** (Entscheidung 30.11.: die Fernsteuerung löst keinen NOT-AUS aus; im Modus `MANUAL` stoppt der Motor, wenn der Gashebel auf 0 geht). Ablauf: Gas 0, Ruder Mitte, Pumpe und Lichter unverändert, `armed = false`.
 3. **Befehls-Lebensdauer prüfen** (`ttl_ms`, Zeitstempel `ts`); abgelaufene Befehle mit `expired` ablehnen. Nach einem Wiederverbinden werden keine alten Befehle ausgeführt (kein Server-Puffer mit langer Lebensdauer).
 4. **Verbindungsverlust:** Meldet sich der Server länger als `linkTimeout`, löst die Aktion aus `failsafe` aus. Im Testmodus geht dabei sofort alles aus.
 5. **Testmodus:** nur entschärft und in `STOP`. Motor nur mit Totmann (alle 200 ms erneuert, 500 ms Ausfall = Stopp), höchstens 10 s am Stück. Pumpe höchstens 30 s. Der Testmodus endet bei: `testEnd`, Scharf schalten, NOT-AUS, Verbindungsverlust, 5 min ohne Bedienung.
 6. **Grenzen im Boot durchsetzen:** `maxThrottle` und `cruiseSpeed` nie überschreiten, im Testmodus ist bis 100 % erlaubt.
-8. **Fernsteuerung (RC):** Ein Zugriff des Senders auf Gas oder Ruder in `AUTO` soll die Kontrolle auf `MANUAL` übergeben (offen). Signalverlust des Senders löst ein definiertes Verhalten aus (heute fehlt es in der Firmware).
+8. **Fernsteuerung (RC), Entscheidung 30.11. (Grundregel 6):** Der Sender steuert nur Gas und Ruder in `MANUAL` und nur das Ruder in `SOFT` (Tempo vom Dashboard). Alle anderen Kanäle (Pumpe, Lichter, Schalter) werden **nicht ausgewertet**. Ein Zugriff des Senders in einem anderen Modus wird ignoriert, die Kontrolle geht nie vom Dashboard an den Sender. **Das Dashboard hat immer Vorrang** (Befehle gelten sofort). Signalverlust des Senders in `MANUAL`: Gas 0, Ruder Mitte, Freigabe des Motors gesperrt, bis der Gashebel wieder 1 s unten steht (so ist es in der Hauptfirmware angefangen). **Stand der Firmware (30.11., nicht gebaut):** `main.cpp` schaltet Pumpe und Lichter nicht mehr über die Kanäle 8 und 9. Gas und Ruder des Senders gehen nur durch, wenn der Modus `MODE_MANUAL` ist (Startmodus, solange es keine Dashboard-Anbindung gibt; dort steht `controlMode`). **Noch offen:** die übrigen Modi (`SOFT`, `AUTO`, `RTH`, `TUNE`, `ESTOP`), scharf, NOT-AUS und der Vorrang der Dashboard-Befehle, sobald die Sicherheitsschicht und der Dashboard-Kanal stehen. **Funkqualität:** SBUS hat kein eigenes RSSI-Feld, nur die Flags «Frame verloren» und «Failsafe». Siehe `docs/firmware-aufgaben.md`, Abschnitt Fernsteuerung.
 9. **Watchdog** auf dem Hauptloop, sodass ein Hänger den Motor nicht weiterlaufen lässt.
 10. **Passwörter** (WLAN) nur verschlüsselt empfangen, im Flash (NVS) speichern und **nie** zurücksenden oder protokollieren.
 11. **Strommessung:** `INA.setMaxCurrentShunt(maxA, 0.003)` muss zum echten Spitzenstrom passen. `src/MAIN` nutzt 10 A, `src/TEST` 25 A. Über `maxA` sind Strom, Leistung und mAh falsch.

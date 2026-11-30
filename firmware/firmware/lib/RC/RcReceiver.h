@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-// SBUS-Empfänger für den Radiolink R12DSM (im SBUS-Modus, LED blau/violett).
+// SBUS-Empfänger für den Radiolink R10DS (laut Handbuch: rote LED = SBUS und PWM gleichzeitig, 10 Kanäle; nicht am Gerät geprüft).
 //
 // Liest das invertierte SBUS-Signal über eine Hardware-UART ein und liefert
 // pro Kanal einen Wert von 0..100 %. SBUS ist invertiertes Serial mit
@@ -39,6 +39,14 @@ public:
     // Frame-Lost-Flag aus dem letzten Frame (einzelner Frame verloren).
     bool isFrameLost();
 
+    // ---- Funkqualität aus den SBUS-Frames (alle Werte beziehen sich auf die letzte volle Sekunde) ----
+    // Der Empfänger gibt KEINE Signalstärke (RSSI in dBm) aus, nur diese Flags. Aus dem Anteil der
+    // Frames ohne «Frame verloren» und ohne Failsafe ergibt sich ein Mass für den Paketverlust der Funkstrecke.
+    float    getLinkQuality();     // 0..100 %, 100 = kein Paket verloren, 0 = keine Frames
+    float    getFrameRate();       // gültige Frames pro Sekunde (Zeichen für Kabel-/UART-Probleme, wenn tiefer als normal)
+    uint16_t getMaxGapMs();        // längste Pause zwischen zwei Frames [ms]
+    uint32_t getFramesTotal();     // alle gültigen Frames seit dem Start
+
 private:
     HardwareSerial& _serial;
     uint8_t         _rxPin;
@@ -58,6 +66,11 @@ private:
     // Nach dieser Zeit ohne gültigen Frame gilt das Signal als verloren.
     static constexpr uint32_t SIGNAL_TIMEOUT_MS = 100;
 
+    // Funkverlust aus dem Anteil verlorener Frames (gleitender Mittelwert): ab LOST_ENTER gilt das Signal als weg, unter LOST_EXIT ist es wieder da.
+    static constexpr float LOST_EMA_ALPHA = 0.15f;
+    static constexpr float LOST_ENTER = 0.60f;
+    static constexpr float LOST_EXIT  = 0.30f;
+
     // Empfangspuffer und Parser-Status
     uint8_t  _frame[SBUS_FRAME_SIZE];
     uint8_t  _index;
@@ -65,6 +78,19 @@ private:
     bool     _failsafe;
     bool     _frameLost;
     uint32_t _lastFrameMs;
+    float    _lostEma;          // Anteil verlorener Frames, 0..1
+    bool     _linkBad;          // Funkverlust erkannt
+
+    // Zähler für die Funkqualität (Fenster von 1 s)
+    static constexpr uint32_t LINK_WINDOW_MS = 1000;
+    uint32_t _winStartMs;
+    uint16_t _winFrames;      // gültige Frames im Fenster
+    uint16_t _winGood;        // davon ohne «Frame verloren» und ohne Failsafe
+    uint16_t _winMaxGapMs;
+    float    _lq;
+    float    _rate;
+    uint16_t _maxGap;
+    uint32_t _framesTotal;
 
     // Zerlegt einen vollständigen, gültigen Frame in die 16 Kanäle.
     void decodeFrame();
