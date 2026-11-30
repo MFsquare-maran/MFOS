@@ -156,6 +156,7 @@
     if (typeof d.leak === 'boolean') s.leak = d.leak;
     if (typeof d.mode === 'string' && M.MODES[d.mode]) s.mode = d.mode;
     if (typeof d.armed === 'boolean') s.armed = d.armed;
+    if (typeof d.workshop === 'boolean') s.workshop = d.workshop;
     if (typeof d.fix === 'boolean') s.gps.fix = d.fix;
     if (num(d, 'sats')) s.gps.sats = d.sats;
     if (num(d, 'hdop')) s.gps.hdop = d.hdop;
@@ -265,7 +266,10 @@
     forgetWifi() { return L.cmd('forgetWifi').then(r => { if (r.ok) { s.net.wifi = { ssid: '', saved: false, state: 'none', rssi: -60, ip: '', error: '' }; M.emit('net'); } return report('WLAN vergessen', r); }); },
     stop() { return L.cmd('stop', {}, 5000).then(r => report('Stopp', r)); },
     disarm() { return L.cmd('disarm', {}, 5000).then(r => report('Entschärfen', r)); },
-    estop() { return L.cmd('estop', {}, 5000).then(r => report('NOT-AUS', r)); }
+    estop() { return L.cmd('estop', {}, 5000).then(r => report('NOT-AUS', r)); },
+    manual() { return L.cmd('manual').then(r => report('Manuell (Funke)', r)); },
+    release() { return L.cmd('release').then(r => report('NOT-AUS freigeben', r)); },
+    arm() { return L.cmd('arm').then(r => report('Scharf schalten', r)); }
   };
   const QUIET = ['testEnd', 'tuneLeave', 'tuneEnter'];     // werden beim Seitenwechsel automatisch gerufen: im Echtbetrieb nichts tun, keine Meldung
   const KEEP = ['setSource', 'simSetPos'];

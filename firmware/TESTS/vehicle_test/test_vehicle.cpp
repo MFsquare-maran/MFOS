@@ -208,6 +208,27 @@ static void werkstattmodus() {
     r = v.command(cmd("manual", 0, 0, true), mk(t, true, 0, 50, true));
     CHECK(!r.ok && r.err == Err::NOT_ARMED, "danach braucht manual wieder scharf");
     CHECK(hasEvent(v, EventType::WORKSHOP_ENDED), "Ereignis workshop_ended");
+    // Neu: Sicherheitsbefehle und der Rueckweg nach Manuell vom Dashboard beenden den Werkstattmodus NICHT
+    {
+        Config c2; c2.workshopManual = true;
+        Vehicle d(c2); uint32_t t2 = 0;
+        run(d, t2, 1500, true, 0, 50, false);
+        CmdResult q = d.command(cmd("stop", 1000000, 5000, false), mk(t2));
+        CHECK(q.ok && d.mode() == Mode::STOP && d.workshop(), "Stopp vom Dashboard: Modus STOP, Werkstatt bleibt");
+        q = d.command(cmd("manual", 1000000, 5000, false), mk(t2));
+        CHECK(q.ok && d.mode() == Mode::MANUAL && d.workshop() && !d.armed(), "manual vom Dashboard geht im Werkstattmodus");
+        q = d.command(cmd("estop", 1000000, 5000, false), mk(t2));
+        q = d.command(cmd("release", 1000000, 5000, false), mk(t2));
+        CHECK(q.ok && d.mode() == Mode::STOP && d.workshop(), "NOT-AUS freigeben vom Dashboard, Werkstatt bleibt");
+        q = d.command(cmd("arm", 1000000, 5000, false), mk(t2));
+        CHECK(!q.ok && q.err == Err::NO_FENCE && d.workshop(), "arm ohne Fahrgebiet scheitert, der Werkstattmodus bleibt");
+        d.setFenceValid(true);
+        q = d.command(cmd("arm", 1000000, 5000, false), mk(t2));
+        CHECK(q.ok && d.armed() && !d.workshop(), "arm mit Fahrgebiet gelingt und beendet den Werkstattmodus");
+        q = d.command(cmd("disarm", 1000000, 5000, false), mk(t2));
+        q = d.command(cmd("manual", 1000000, 5000, false), mk(t2));
+        CHECK(!q.ok && q.err == Err::NOT_ARMED, "danach braucht manual wieder scharf");
+    }
     // Ohne Werkstattmodus (Standard) startet nichts
     Vehicle w;
     CHECK(w.mode() == Mode::STOP && !w.workshop(), "ohne Flag kein Werkstattmodus");

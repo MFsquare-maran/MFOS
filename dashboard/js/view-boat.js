@@ -646,6 +646,23 @@
         const ll = tileLL(tl.x + i / GRID, tl.y + j / GRID, tl.z), k = (j * (GRID + 1) + i) * 3 + 1;
         pos[k] = 0.08 + Math.max(0, demAt(h, zd, tx, ty, ll.lat, ll.lon) - tiles.base - 0.4);       // 0,4 m Toleranz: der See bleibt flach
       }
+      // Spitzen entfernen (einzelne Ausreisser in den Hoehendaten): Ein Punkt, der mehr als 4 m ueber oder unter dem Median seiner Nachbarn liegt
+      // (3 x 3, am Kachelrand weniger), wird durch den Median ersetzt. Zwei Durchgaenge, damit auch kleine Gruppen verschwinden.
+      const W = GRID + 1, buf = new Float32Array(W * W), nb = [];
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k2 = 0; k2 < W * W; k2++) buf[k2] = pos[k2 * 3 + 1];
+        for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+          nb.length = 0;
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            if (!dj && !di) continue;
+            const jj = j + dj, ii = i + di;
+            if (jj >= 0 && jj < W && ii >= 0 && ii < W) nb.push(buf[jj * W + ii]);
+          }
+          nb.sort((a, b) => a - b);
+          const m = nb.length % 2 ? nb[(nb.length - 1) / 2] : (nb[nb.length / 2 - 1] + nb[nb.length / 2]) / 2;
+          if (Math.abs(buf[j * W + i] - m) > 4) pos[(j * W + i) * 3 + 1] = m;
+        }
+      }
       tl.geo.attributes.position.needsUpdate = true;
     }));
   }

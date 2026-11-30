@@ -91,8 +91,10 @@ CmdResult Vehicle::command(const Command& cmd, const Inputs& in) {
     CmdResult r;
     const char* n = cmd.name ? cmd.name : "";
 
-    // Ein Befehl vom Dashboard heisst: die Verbindung steht, der Werkstattmodus ist vorbei
-    if (!cmd.local) {
+    // Ein Befehl vom Dashboard, der etwas freigibt oder startet, beendet den Werkstattmodus (ab dann gilt: scharf nur mit Fahrgebiet).
+    // Sicherheitsbefehle (stop, estop, disarm), der Rueckweg in den Funkmodus (manual, release) und ein gescheiterter Scharf-Versuch beenden ihn nicht (arm beendet ihn erst, wenn es gelingt): sie geben nichts frei,
+    // was nicht schon seit dem Start frei war. So kommt man nach einem Stopp aus dem Dashboard wieder in Manuell.
+    if (!cmd.local && !safeCommand(n) && strcmp(n, "manual") != 0 && strcmp(n, "release") != 0 && strcmp(n, "arm") != 0) {
         endWorkshop();
     }
 
@@ -142,6 +144,7 @@ CmdResult Vehicle::command(const Command& cmd, const Inputs& in) {
         } else if (!fenceValid_) {
             r.err = Err::NO_FENCE;                      // ohne Fahrgebiet kein Scharfschalten
         } else {
+            endWorkshop();                              // ab hier gilt der Normalbetrieb (scharf nur mit Fahrgebiet)
             armed_ = true;
             push(EventType::ARMED, src);
             r.ok = true;

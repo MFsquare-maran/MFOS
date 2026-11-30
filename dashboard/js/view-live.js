@@ -134,7 +134,7 @@
     $('#btnStart').disabled = !s.armed || s.mode === 'AUTO' || s.mode === 'TUNE' || est;
     $('#btnRth').disabled = !s.armed || s.mode === 'RTH' || s.mode === 'TUNE' || est;
     $('#btnStart').title = $('#btnRth').title = s.armed ? '' : 'Erst scharf schalten';
-    $('#btnManual').disabled = !s.armed || s.mode === 'MANUAL' || s.mode === 'TUNE' || est;
+    $('#btnManual').disabled = (!s.armed && !(M.source === 'real' && s.workshop)) || s.mode === 'MANUAL' || s.mode === 'TUNE' || est;
     $('#btnManual').title = s.armed ? 'Gas und Ruder kommen vom Sender' : 'Erst scharf schalten';
     $('#btnSoft').disabled = !s.armed || s.mode === 'SOFT' || s.mode === 'TUNE' || est;
     $('#btnSoft').title = s.armed ? 'Tempo stellst du hier ein, das Ruder kommt von der Funke' : 'Erst scharf schalten';

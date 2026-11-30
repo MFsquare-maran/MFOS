@@ -68,6 +68,7 @@ Eine JSON-Nachricht, flaches Objekt. Alle Schlüssel sind optional; fehlt einer,
 | `cmd_rudder` | float | % 0–100, 50 = Mitte | an das Servo ausgegeben | schnell |
 | `mode` | string | – | `MANUAL`, `SOFT`, `AUTO`, `RTH`, `STOP`, `ESTOP` | Zustand |
 | `armed` | bool | – | scharf (Abschnitt 8) | Zustand |
+| `workshop` | bool | – | Werkstattmodus (befristet): Funkmodus ohne Scharfschalten, `manual` per Netz erlaubt; endet mit `arm` oder jedem anderen freigebenden Befehl | Zustand |
 | `test` | bool | – | Testmodus aktiv | Zustand |
 | `wp_active` | int | 1-basiert | aktueller Wegpunkt | Zustand |
 | `mission_id`, `mission_name` | string | – | Kurs auf dem Boot | Zustand |

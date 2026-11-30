@@ -155,7 +155,7 @@ static void evPush(uint8_t type, const char* reason) {
 //  - Lichter sind aus, bis das Dashboard sie schaltet. Die Pumpe laeuft nur, solange der Motor laeuft (siehe unten).
 bool     outputsAttached = false;                      // PWM fuer ESC und Servo ist eingerichtet (erst nach der ersten Freigabe)
 static volatile bool    motorReleasedView = false;     // Abbild fuer die Ausgabe in loop()
-static volatile uint8_t armedView = 0, estopView = 0, modeView = 0;
+static volatile uint8_t armedView = 0, estopView = 0, modeView = 0, workshopView = 0;
 static volatile float   throttleView = 0, rudderView = 50;   // Abbild der Ausgabe an ESC und Servo (fuer Telemetrie)
 // Tempo: GPS mit Stillstandserkennung durch die IMU (lib/Speed). Stufe 1; die Fusion mit der Beschleunigung kommt nach Messungen auf dem Wasser.
 static SpeedFilter speedFilter;
@@ -231,6 +231,7 @@ void controllerTask(void* param) {
     throttleView = vout.throttlePct;
     rudderView = vout.rudderPct;
     armedView = vehicleCore.armed() ? 1 : 0;
+    workshopView = vehicleCore.workshop() ? 1 : 0;
     estopView = vehicleCore.estopActive() ? 1 : 0;
     modeView = (uint8_t)vehicleCore.mode();
     for (;;) {                                         // Ereignisse melden (spaeter ans Dashboard)
@@ -457,7 +458,7 @@ static void printNetStatus() {
 //  Verbunden wird erst, wenn WLAN steht, die Uhrzeit gueltig ist (TLS-Pruefung) und Server, Benutzer und Passwort eingetragen sind.
 //  Das Zertifikat wird immer geprueft (RootCa.h). Die Verbindung zum Dashboard wird der Sicherheitsschicht noch NICHT gemeldet
 //  (linkUp bleibt false), solange es kein Fahrgebiet und kein Scharfschalten ueber das Netz gibt: die Werkstattmodus-Fernsteuerung bleibt.
-//  Ueber das Netz gehen heute: ping, setParams, setNetMode (auto/wifi), setWifi, forgetWifi, stop, estop, disarm. Alles andere: unsupported.
+//  Ueber das Netz gehen heute: ping, getParams, setParams, setNetMode (auto/wifi), setWifi, forgetWifi, stop, estop, disarm, manual, release, arm (arm scheitert ohne Fahrgebiet). Alles andere: unsupported.
 static MqttLink mqtt;
 static bool     mqttRestartFlag = false, mqttWasUp = false;
 static uint32_t mqttTelemMs = 0, mqttSlowMs = 0, mqttErrLogMs = 0;
@@ -529,6 +530,7 @@ static void sendTelemetry(bool slow) {
   d["leak"] = waterLeak();
   d["mode"] = vehicle::modeName((vehicle::Mode)modeView);
   d["armed"] = armedView != 0;
+  d["workshop"] = workshopView != 0;                       // Werkstattmodus: Funkmodus ohne Scharfschalten
   d["pump_on"] = pumpTargetPct > 0.0f;
   d["link"] = "wifi";
   if (slow) {
@@ -562,7 +564,8 @@ static void runNetCommand(const MqttMessage& m) {
 
   if (!strcmp(cmd, "ping")) { sendAck(id, true); return; }
 
-  if (safeCmd) {
+  bool vehicleCmd = safeCmd || !strcmp(cmd, "manual") || !strcmp(cmd, "release") || !strcmp(cmd, "arm");   // alles hier geht durch die Sicherheitsschicht (Regeln und Fehlercodes dort)
+  if (vehicleCmd) {
     vehicle::Command c;
     c.name = cmd; c.tsMs = ts; c.ttlMs = ttl; c.local = false;
     vehicle::Inputs in;
