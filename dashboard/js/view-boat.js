@@ -159,7 +159,7 @@
   /* ---------- Hilfen: Welt-Koordinaten, Baender ---------- */
   const toWorld = p => ({ x: -(p.lon - s.home.lon) * 111320 * Math.cos(s.home.lat * DEG), z: (p.lat - s.home.lat) * 111320 });
   const wrap180 = a => ((((a + 180) % 360) + 360) % 360) - 180;
-  const subdivide = (pts, maxLen) => { const out = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.ceil(a.distanceTo(b) / maxLen)); for (let k = 0; k < n; k++) out.push(a.clone().lerp(b, k / n)); } out.push(pts[pts.length - 1].clone()); return out; };
+  const subdivide = (pts, maxLen) => { if (!pts.length) return []; const out = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.ceil(a.distanceTo(b) / maxLen)); for (let k = 0; k < n; k++) out.push(a.clone().lerp(b, k / n)); } out.push(pts[pts.length - 1].clone()); return out; };
   /* Flaches Band auf dem Wasser, dessen Breite mit der Entfernung zur Kamera waechst (damit Linien von weitem sichtbar bleiben) */
   class Ribbon {
     constructor(cap, color, opacity) {
@@ -720,8 +720,10 @@
     layout();
   }
   const running = () => ready && mode === 'boat' && M.currentView === 'live' && !document.hidden;
+  // Ein Fehler in einem Bild darf die Szene nie dauerhaft anhalten (sonst friert sie ein, weil das naechste Bild erst am Ende von frameInner angefordert wird)
+  function frame(ts) { try { frameInner(ts); } catch (e) { console.error(e); raf = requestAnimationFrame(frame); } }
   function start() { if (!raf && running()) { last = 0; raf = requestAnimationFrame(frame); } }
-  function frame(tms) {
+  function frameInner(tms) {
     raf = 0; if (!running()) return;
     const now = tms / 1000, dt = Math.min(0.1, last ? now - last : 0.016); last = now;
     // --- Boot in der Welt: Ort und Kurs weich nachgefuehrt (kein Zappeln in Kurven) ---

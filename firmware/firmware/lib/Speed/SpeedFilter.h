@@ -19,7 +19,8 @@ public:
         float gyroQuietDps = 3.0f;       // Gyro-Betrag (Grad/s), darunter ist es ruhig
         float accelQuietG = 0.03f;       // Schwankung des Beschleunigungsbetrags (g), darunter ist es ruhig
         float stillGasPct = 3.0f;        // Gasbefehl darunter zaehlt als "kein Gas"
-        float stillMaxKmh = 1.5f;        // GPS-Tempo darunter darf als Stillstand gelten
+        float stillMaxKmh = 1.5f;        // GPS-Tempo darunter darf als Stillstand gelten (Eintritt)
+        float stillExitKmh = 3.0f;       // erst darueber endet der Stillstand (Hysterese: einzelne Rauschspitzen stoeren nicht)
         uint32_t stillHoldMs = 1500;     // so lange muss alles zutreffen
         float poorMaxKmh = 1.0f;         // bei schlechtem Empfang gilt GPS-Tempo darunter als 0
         int   poorSats = 6;              // weniger Satelliten = schlecht

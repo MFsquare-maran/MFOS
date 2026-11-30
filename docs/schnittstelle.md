@@ -52,6 +52,7 @@ Eine JSON-Nachricht, flaches Objekt. Alle Schlüssel sind optional; fehlt einer,
 
 | Schlüssel | Typ | Einheit | Quelle (Hardware / Firmware) | Takt |
 |---|---|---|---|---|
+| `seq` | int | – | Laufnummer der Telemetrie (Diagnose: das Dashboard erkennt verlorene Pakete) | schnell |
 | `t` | int | ms UTC | GPS-Zeit oder Netzzeit | schnell |
 | `lat`, `lon` | float | ° | GPS u-blox M8N, `gps.getLat/Lon()` | schnell |
 | `speed` | float | km/h | `gps.getSpeedKmh()` | schnell |

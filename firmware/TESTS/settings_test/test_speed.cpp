@@ -80,6 +80,15 @@ int main() {
         run(f, t, 2.0f, true, 0.6f, 9, 1.0f, 0, 0.5f, 1.0f);
         CHECK(f.still());
     }
+    {   // Hysterese: Rauschspitze 1,6 km/h im Stillstand beendet ihn nicht; echtes Tempo 4 km/h schon
+        SpeedFilter f; t = 0;
+        run(f, t, 3, true, 0.4f, 9, 1.0f, 0, 0.5f, 1.0f);
+        CHECK(f.still());
+        run(f, t, 0.4f, true, 1.6f, 9, 1.0f, 0, 0.5f, 1.0f);
+        CHECK(f.still());
+        run(f, t, 1.0f, true, 4.0f, 9, 1.0f, 0, 0.5f, 1.0f);
+        CHECK(!f.still());
+    }
     printf("%d Pruefungen, %d Fehler\n", total, fails);
     return fails ? 1 : 0;
 }

@@ -23,7 +23,8 @@ void SpeedFilter::update(uint32_t nowMs, bool gpsFix, float gpsKmh, int sats, fl
     if (gpsKmh < 0) gpsKmh = 0;
 
     // Stillstand: alles muss ueber stillHoldMs zutreffen
-    bool cand = quiet_ && gasPct < cfg_.stillGasPct && gpsKmh < cfg_.stillMaxKmh;
+    float lim = still_ ? cfg_.stillExitKmh : cfg_.stillMaxKmh;      // Hysterese: im Stillstand erst bei hoeherem Tempo verlassen
+    bool cand = quiet_ && gasPct < cfg_.stillGasPct && gpsKmh < lim;
     if (cand) {
         if (!stillCandidate_) { stillCandidate_ = true; stillSinceMs_ = nowMs; }
         still_ = (nowMs - stillSinceMs_) >= cfg_.stillHoldMs;

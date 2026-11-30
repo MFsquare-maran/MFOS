@@ -80,6 +80,8 @@
       M.log('Dashboard mit dem Server verbunden', 'ok');
       setTimeout(L.fetchParams, 800);
     });
+    c.on('reconnect', () => M.log('Dashboard: Verbindung zum Server wird neu aufgebaut', 'warn'));
+    c.on('offline', () => M.log('Dashboard: Browser meldet «offline» (Netz weg oder Tab im Hintergrund)', 'warn'));
     c.on('close', () => { if (L.state === 'connected') M.log('Verbindung zum Server getrennt', 'warn'); if (L.state !== 'error') setState('connecting'); L.boatOnline = null; });
     c.on('error', e => { const m = String((e && e.message) || e); setState('error', /not authorized|bad user/i.test(m) ? 'Server lehnt Benutzer oder Passwort ab' : m); });
     c.on('message', (t, buf) => { let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; } onMessage(t.split('/')[2], d); });
@@ -123,6 +125,9 @@
   const num = (o, k) => (typeof o[k] === 'number' && isFinite(o[k]));
   function onTel(d) {
     const now = Date.now(), dt = L.lastTel ? Math.min(5, (now - L.lastTel) / 1000) : 0;
+    // Diagnose: Luecken und verlorene Pakete sichtbar machen (Laufnummer `seq` vom Boot)
+    if (L.lastTel && now - L.lastTel > 3000) M.log(`Telemetrie: ${((now - L.lastTel) / 1000).toFixed(1)} s Pause (Server-Verbindung stand: ${L.state === 'connected' ? 'ja' : 'nein'})`, 'warn');
+    if (typeof d.seq === 'number') { if (L.seq != null && d.seq > L.seq + 1) M.log(`Telemetrie: ${d.seq - L.seq - 1} Paket(e) fehlen`, 'warn'); L.seq = d.seq; }
     L.lastTel = now;
     if (num(d, 'lat') && num(d, 'lon')) s.pos = { lat: d.lat, lon: d.lon };
     if (num(d, 'speed')) s.speed = d.speed;
@@ -159,7 +164,9 @@
   function liveTick() {
     const now = Date.now(), m = /([\d.]+)\s*(ms|s)/.exec(String(s.params.telemetry)), iv = m ? (m[2] === 'ms' ? m[1] / 1000 : +m[1]) : 1;
     const fresh = now - L.lastTel < Math.max(6000, iv * 4000);
+    const was = s.online;
     s.online = L.state === 'connected' && L.boatOnline !== false && fresh;
+    if (was && !s.online) M.log(`Boot gilt als offline: ${L.state !== 'connected' ? 'Dashboard nicht mit dem Server verbunden' : L.boatOnline === false ? 'Boot hat «offline» gemeldet' : 'keine Telemetrie seit ' + ((now - L.lastTel) / 1000).toFixed(1) + ' s'}`, 'warn');
     s.now = now;
     if (s.online) s.lastSeen = L.lastTel;
     s.latency = L.rtt;

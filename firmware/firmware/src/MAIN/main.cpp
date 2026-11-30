@@ -430,7 +430,8 @@ static void netUpdate() {
   }
   uint32_t now = millis();
   if (!wifiStarted || wifiForceRetry || now - wifiLastTryMs >= wifiBackoffMs) {
-    if (!wifiStarted) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(false); wifiStarted = true; Serial.printf("# WLAN: verbinde mit %s ...\r\n", ssid.c_str()); }
+    if (!wifiStarted) { WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(false); wifiStarted = true;      // Sparmodus des WLAN aus: sonst verzoegert/verliert der ESP32 gelegentlich Pakete (Aussetzer trotz gutem Signal)
+    Serial.printf("# WLAN: verbinde mit %s ...\r\n", ssid.c_str()); }
     WiFi.disconnect();
     WiFi.begin(ssid.c_str(), settingsIni.get("wifi.password").c_str());
     wifiLastTryMs = now; wifiForceRetry = false; wifiTries++;
@@ -501,7 +502,9 @@ static void sendAck(const char* id, bool ok, const char* err = nullptr, const ch
 }
 
 static void sendTelemetry(bool slow) {
+  static uint32_t telSeq = 0;
   JsonDocument d;
+  d["seq"] = telSeq++;                                  // Laufnummer: das Dashboard sieht damit verlorene Pakete (Diagnose)
   if (timeValid()) d["t"] = utcMsNow();
   if (gps.hasFix()) {
     d["lat"] = gps.getLat();
