@@ -70,10 +70,11 @@
     if (!L.cfg.user || !pw) return setState('error', 'Benutzer und Passwort fehlen');
     if (!/^[a-z0-9][a-z0-9_-]{2,31}$/.test(L.cfg.id)) return setState('error', 'Boots-Kennung ungültig');
     setState('connecting');
+    // keepalive 90 s (Mosquitto erlaubt bis 120): Browser bremsen Zeitgeber im Hintergrund auf etwa 1 pro Minute, bei 30 s kam der Ping zu spaet («exceeded timeout»)
     const c = window.mqtt.connect(L.cfg.url, {
       username: L.cfg.user, password: pw, protocolVersion: 4, clean: true,
       clientId: 'mfos-dash-' + Math.random().toString(36).slice(2, 10),
-      keepalive: 30, reconnectPeriod: 1000, connectTimeout: 10000
+      keepalive: 90, reconnectPeriod: 1000, connectTimeout: 10000
     });
     L.client = c;
     c.on('connect', () => {
