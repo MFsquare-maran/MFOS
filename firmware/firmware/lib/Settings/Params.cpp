@@ -12,7 +12,7 @@ static const ParamDef DEFS[] = {
     {"linkTimeout", 10, 3, 120},
     {"pumpOn", 40, 20, 90},
     {"pumpOff", 33, 15, 85},
-    {"pumpSpeed", 100, 70, 100},
+    {"pumpSpeed", 100, 0, 100},        // Regler 0 bis 100: 0 = aus, darueber laeuft die Pumpe mit 70 bis 100 % PWM (sie foerdert erst ab 70 %)
     {"telemetry", 1000, 100, 10000},
     {"battWarn", 14.4, 6, 17},
     {"battCrit", 13.8, 6, 17},

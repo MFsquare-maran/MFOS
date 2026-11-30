@@ -277,7 +277,7 @@ Das Boot setzt die Werte beim Start des Abschnitts bzw. bei der Ankunft und fäl
 ## 7. Licht, Pumpe, Aktoren
 
 - **Lichtmodi** (`setLight`, Kanäle am PCA9685: Rot 0, Grün 1, Weiss 1 = 2, Weiss 2 = 3, beide Weiss am Mast): 0 aus, 1 alles an, 2 Positionslichter (Rot und Grün fest), 3 Positionslichter fest plus weisser Doppelblitz, 4 nur weisser Doppelblitz, 5 alle zusammen blinken (500 ms an, 500 ms aus).
-- **Kühlpumpe** (PCA9685-Kanal 4, Wasserpumpe für den ESC): Modus `auto` schaltet mit Hysterese nach `temp_esc` (ein ab `pumpOn`, aus unter `pumpOff`). `on` und `off` zwingen. Die Drehzahl `pump_speed` gilt, wann immer die Pumpe läuft.
+- **Kühlpumpe** (PCA9685-Kanal 4, Wasserpumpe für den ESC): Modus `auto` schaltet mit Hysterese nach `temp_esc` (ein ab `pumpOn`, aus unter `pumpOff`). `on` und `off` zwingen. Die Drehzahl `pump_speed` (Regler 0 bis 100) gilt, wann immer die Pumpe läuft: **0 = aus, grösser 0 = 70 % PWM, 100 = 100 %, dazwischen linear** (die Pumpe fördert erst ab etwa 70 %, gemessen im Hardware-Test am 30.11.).
 - **ESC** (GPIO 25) und **Servo** (GPIO 18): 50 Hz, 1000 bis 2000 µs für 0 bis 100 %. Der ESC läuft nur vorwärts, 0 % ist Stillstand.
 
 ## 8. Modi und «scharf»

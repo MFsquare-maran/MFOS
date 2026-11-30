@@ -30,6 +30,7 @@ bool SdStore::load(IniFile& ini) {
 bool SdStore::readText(const char* path, std::string& out, size_t maxBytes) {
     out.clear();
     if (!ready_) return false;
+    if (!SD.exists(path)) return false;                  // fehlende Datei ist kein Fehler (und die SD-Bibliothek meldet sonst "does not exist")
     File f = SD.open(path, FILE_READ);
     if (!f) return false;
     if (f.size() > maxBytes) { f.close(); return false; }
@@ -47,11 +48,11 @@ bool SdStore::writeText(const char* path, const std::string& text) {
     size_t w = f.write((const uint8_t*)text.data(), text.size());
     f.close();
     if (w != text.size()) { SD.remove(TMP); return false; }
-    SD.remove(path);
+    if (SD.exists(path)) SD.remove(path);
     return SD.rename(TMP, path);
 }
 
-bool SdStore::removeFile(const char* path) { return ready_ && SD.remove(path); }
+bool SdStore::removeFile(const char* path) { return ready_ && SD.exists(path) && SD.remove(path); }
 bool SdStore::exists(const char* path) { return ready_ && SD.exists(path); }
 bool SdStore::makeDir(const char* path) { return ready_ && (SD.exists(path) || SD.mkdir(path)); }
 

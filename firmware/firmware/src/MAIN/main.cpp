@@ -202,6 +202,8 @@ static volatile bool mqttUpView = false;      // MQTT steht (fuer die Sicherheit
 //  Ist der Temperaturfuehler ungueltig, laeuft die Pumpe, solange der Motor laeuft, plus PUMP_RUNON_MS danach.
 #define PUMP_MOTOR_MIN_PCT   5.0f
 #define PUMP_RUNON_MS        15000
+// Pumpen-Regler (0 bis 100): 0 = aus, groesser 0 = 70 % PWM, 100 = 100 %, dazwischen linear (die Pumpe foerdert erst ab 70 %, gemessen im Hardware-Test)
+static float pumpEffective(double v) { return v <= 0.0 ? 0.0f : 70.0f + 30.0f * (float)(v > 100.0 ? 100.0 : v) / 100.0f; }
 static volatile float pumpTargetPct = 0.0f;   // wird vom Licht-Task an die PCA9685 geschrieben (nur dort wird der Bus benutzt)
 static uint32_t       pumpLastMotorMs = 0;
 static volatile float pumpTempC = NAN;        // zuletzt gemessene ESC-Temperatur (NTC); NAN = ungueltig
@@ -364,7 +366,7 @@ void controllerTask(void* param) {
         if (pumpModeView == 1) want = true;            // von Hand ein
         else if (pumpModeView == 2) want = false;      // von Hand aus
         pumpWasOn = want;
-        pumpTargetPct = want ? (float)params.get("pumpSpeed") : 0.0f;
+        pumpTargetPct = want ? pumpEffective(params.get("pumpSpeed")) : 0.0f;
     }
 
 
@@ -1105,7 +1107,7 @@ static void runNetCommand(const MqttMessage& m) {
 
   if (!strcmp(cmd, "setPumpSpeed")) {
     double pc = args["percent"] | -1.0;
-    if (!params.set("pumpSpeed", pc)) { sendAck(id, false, "invalid_arg", "Die Pumpe foerdert erst ab 70 %, erlaubt 70 bis 100"); return; }
+    if (!params.set("pumpSpeed", pc)) { sendAck(id, false, "invalid_arg", "Pumpen-Regler 0 bis 100 (0 = aus, darueber 70 bis 100 % Leistung)"); return; }
     bool saved = saveSettings();
     sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert", saved ? 1 : 0);
     return;
