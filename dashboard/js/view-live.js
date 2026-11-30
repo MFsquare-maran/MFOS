@@ -101,7 +101,7 @@
     } else {
       set('#lvWp', '–'); set('#lvEta', '–'); set('#mapTarget', '–');
     }
-    set('#lvHome', M.fmtDist(M.geo.dist(s.home, s.pos)));
+    set('#lvHome', M.source === 'real' ? '–' : M.fmtDist(M.geo.dist(s.home, s.pos)));   // Echtbetrieb: das Boot kennt noch keinen Home-Punkt
     set('#lvPos', M.fmtPos(s.pos));
     set('#lvRoll', M.fmt(s.roll, 1) + ' °');
     set('#lvPitch', M.fmt(s.pitch, 1) + ' °');

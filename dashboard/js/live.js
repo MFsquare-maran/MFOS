@@ -15,6 +15,25 @@
 
   const L = (M.live = { state: 'off', error: '', boatOnline: null, lastTel: 0, rtt: 0, client: null, cfg: {}, sd: null, fw: '' });
   const pending = new Map();
+  L.seen = { cmd: false, mah: false };      // welche Werte das Boot wirklich schickt
+
+  /* Was das Boot (noch) nicht meldet, zeigt das Dashboard im Echtbetrieb als «–», damit keine Simulationswerte wie echt aussehen */
+  M.isUnknown = id => M.source === 'real' && ({ light: true, data: true, rud: !L.seen.cmd, prop: !L.seen.cmd, rem: !L.seen.mah, used: !L.seen.mah }[id] || false);
+
+  let simBackup = null;
+  function enterReal() {
+    if (!simBackup) simBackup = { mission: M.clone(s.mission), light: s.light, data: M.clone(s.data), track: s.track, history: s.history, mah: s.power.mah, wh: s.power.wh, eventLog: s.eventLog };
+    s.mission = { wps: [], active: 0, round: 1, sync: 'none', name: '–', courseId: null };
+    s.light = 0; s.data = { today: 0, sinceReset: 0, total: 0, resetAt: Date.now(), dayKey: new Date().toDateString() };
+    s.track = []; s.history = []; s.eventLog = []; s.power.mah = 0; s.power.wh = 0; s.alarms = [];
+    M.emit('mission'); M.emit('alarms'); M.emit('tick');
+  }
+  function leaveReal() {
+    if (!simBackup) return;
+    Object.assign(s, { mission: simBackup.mission, light: simBackup.light, data: simBackup.data, track: simBackup.track, history: simBackup.history, eventLog: simBackup.eventLog });
+    s.power.mah = simBackup.mah; s.power.wh = simBackup.wh; simBackup = null;
+    M.emit('mission'); M.emit('tick');
+  }
 
   /* ---------- Zugang (Adresse, Benutzer, Kennung gemerkt; Passwort nur auf Wunsch) ---------- */
   function loadCfg() {
@@ -107,14 +126,17 @@
     L.lastTel = now;
     if (num(d, 'lat') && num(d, 'lon')) s.pos = { lat: d.lat, lon: d.lon };
     if (num(d, 'speed')) s.speed = d.speed;
+    if (num(d, 'cmd_throttle') || num(d, 'cmd_rudder')) L.seen.cmd = true;
+    if (num(d, 'cmd_throttle')) s.cmd.throttle = d.cmd_throttle;
+    if (num(d, 'cmd_rudder')) s.cmd.rudder = d.cmd_rudder;
     if (num(d, 'heading')) s.heading = d.heading;
     if (num(d, 'roll')) s.roll = d.roll;
     if (num(d, 'pitch')) s.pitch = d.pitch;
     if (num(d, 'bat_v')) s.power.v = d.bat_v;
     if (num(d, 'bat_a')) s.power.a = d.bat_a;
     if (num(d, 'bat_w')) s.power.w = d.bat_w;
-    if (num(d, 'bat_mah')) s.power.mah = d.bat_mah; else if (dt) s.power.mah += Math.max(0, s.power.a) * 1000 * dt / 3600;   // sonst lokal aufsummiert (nur seit dem Öffnen)
-    if (num(d, 'bat_wh')) s.power.wh = d.bat_wh; else if (dt) s.power.wh += Math.max(0, s.power.w) * dt / 3600;
+    if (num(d, 'bat_mah')) { s.power.mah = d.bat_mah; L.seen.mah = true; } else if (dt) s.power.mah += Math.max(0, s.power.a) * 1000 * dt / 3600;   // sonst lokal aufsummiert (nur seit dem Öffnen)
+    if (num(d, 'bat_wh')) { s.power.wh = d.bat_wh; L.seen.mah = true; } else if (dt) s.power.wh += Math.max(0, s.power.w) * dt / 3600;
     if (num(d, 'temp_hull')) s.temps.hull = d.temp_hull;
     if (num(d, 'temp_esc')) s.temps.esc = d.temp_esc;
     if (num(d, 'pressure')) s.pressure = d.pressure;
@@ -242,6 +264,6 @@
   });
 
   /* ---------- Start ---------- */
-  M.on('source', src => { if (src === 'real') { if (L.hasPw()) L.connect(); } else L.disconnect(); });
-  if (M.source === 'real' && L.hasPw()) setTimeout(L.connect, 0);
+  M.on('source', src => { if (src === 'real') { enterReal(); if (L.hasPw()) L.connect(); } else { L.disconnect(); leaveReal(); } });
+  if (M.source === 'real') { enterReal(); if (L.hasPw()) setTimeout(L.connect, 0); }
 })();

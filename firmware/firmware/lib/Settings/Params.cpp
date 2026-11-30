@@ -16,6 +16,8 @@ static const ParamDef DEFS[] = {
     {"telemetry", 1000, 100, 10000},
     {"battWarn", 14.4, 6, 17},
     {"battCrit", 13.8, 6, 17},
+    {"battEmpty", 13.6, 6, 17},
+    {"battFull", 16.8, 6, 17},
     {"battCap", 5000, 500, 20000},
     {"escWarn", 60, 30, 120},
     {"escCrit", 75, 30, 120},

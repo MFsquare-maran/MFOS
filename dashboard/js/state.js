@@ -54,6 +54,8 @@
     { key: 'linkTimeout', group: 'Sicherheit', label: 'Verbindungs-Timeout', unit: 's', min: 3, max: 120, step: 1, def: 10 },
     { key: 'battWarn', group: 'Akku', label: 'Warnschwelle', unit: 'V', min: 6, max: 17, step: 0.1, def: 14.4 },
     { key: 'battCrit', group: 'Akku', label: 'Kritische Schwelle', unit: 'V', min: 6, max: 17, step: 0.1, def: 13.8 },
+    { key: 'battEmpty', group: 'Akku', label: 'Akku leer (0 %)', unit: 'V', min: 6, max: 17, step: 0.1, def: 13.6, hint: 'Spannung bei 0 %. Der Ladezustand ist eine Schätzung aus der Spannung (unter Last sinkt sie)' },
+    { key: 'battFull', group: 'Akku', label: 'Akku voll (100 %)', unit: 'V', min: 6, max: 17, step: 0.1, def: 16.8, hint: 'Spannung bei 100 %. Muss über «leer» liegen' },
     { key: 'reserve', group: 'Akku', label: 'Reserve für Rückweg', unit: '%', min: 0, max: 80, step: 5, def: 25, hint: 'Anteil der Kapazität, der nach Kurs und Rückweg übrig bleiben soll (Checkliste)' },
     { key: 'battCap', group: 'Akku', label: 'Kapazität', unit: 'mAh', min: 500, max: 20000, step: 100, def: 5000 },
     { key: 'escWarn', group: 'Temperatur', label: 'ESC Warnung', unit: '°C', min: 30, max: 120, step: 1, def: 60 },
@@ -140,6 +142,7 @@
   } catch (e) { /* ignore */ }
   let keepJson = '';
   const keepSave = () => {
+    if (M.source === 'real') return;               // Echtbetrieb: die leeren Platzhalter nicht als Zustand der Simulation merken
     try {
       const j = JSON.stringify({ home: s.home, pos: s.pos, heading: Math.round(s.heading), mission: { wps: s.mission.wps, active: s.mission.active, name: s.mission.name, courseId: s.mission.courseId }, params: s.params, pump: { mode: s.pump.mode, speed: s.pump.speed }, light: s.light, netMode: s.net.mode, fence: s.fence });
       if (j !== keepJson) { keepJson = j; localStorage.setItem(KEEP, j); }
@@ -334,7 +337,10 @@
   }
 
   /* ---------- Alarme (nur Anzeige) ---------- */
-  M.soc = v => clamp((v - 13.6) / (16.8 - 13.6) * 100, 0, 100);
+  M.soc = v => {
+    const e = s.params.battEmpty, f = s.params.battFull;
+    return f > e + 0.5 ? clamp((v - e) / (f - e) * 100, 0, 100) : 0;
+  };
   function evalAlarms() {
     const P = s.params, list = [];
     const add = (id, level, text) => list.push({ id, level, text });

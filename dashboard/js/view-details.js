@@ -84,7 +84,7 @@
     return el;
   }
   function paint(el, c) {
-    const d = c.f();
+    const d = (M.isUnknown && M.isUnknown(c.id)) ? { st: 'idle', val: '–', sub: 'Boot meldet das noch nicht', frac: 0 } : c.f();   // Echtbetrieb: Unbekanntes nicht erfinden
     el.dataset.st = d.st;
     el.title = d.tip || '';
     el.querySelector('b').textContent = d.val;

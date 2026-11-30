@@ -27,11 +27,11 @@
       row('Aktive Verbindung', s.net.active === 'wifi' ? `WLAN «${s.net.wifi.ssid}»` : s.net.active === 'lte' ? 'LTE' : 'keine', s.net.active === 'none' ? 'crit-txt' : '') +
       row('Verbindungsart', { auto: 'Auto (WLAN bevorzugt)', lte: 'Nur LTE', wifi: 'Nur WLAN' }[s.net.mode]) +
       row('WLAN', s.net.wifi.saved ? `${s.net.wifi.ssid} · ${s.net.wifi.ip} · ${s.net.wifi.rssi.toFixed(0)} dBm` : 'nicht eingerichtet') +
-      row('LTE', `${s.lte.operator} · ${s.lte.tech} · ${s.lte.dbm.toFixed(0)} dBm (${M.lteBars(s.lte.dbm)}/4)`) +
-      row('LTE-Daten', `${s.data.sinceReset.toFixed(0)} von ${s.params.dataLimit} MB (Schätzung)`) +
+      row('LTE', M.source === 'real' ? 'nicht eingebaut' : `${s.lte.operator} · ${s.lte.tech} · ${s.lte.dbm.toFixed(0)} dBm (${M.lteBars(s.lte.dbm)}/4)`) +
+      row('LTE-Daten', M.source === 'real' ? '–' : `${s.data.sinceReset.toFixed(0)} von ${s.params.dataLimit} MB (Schätzung)`) +
       row('Latenz', s.online ? `${s.latency} ms` : '–') +
       row('Betriebszeit', M.fmtDur(up)) +
-      row('Firmware', 'MFOS FW 1.0.0') +
+      row('Firmware', (M.source === 'real' && M.live && M.live.fw) ? 'MFOS FW ' + M.live.fw : 'MFOS FW 1.0.0') +
       row('Modus', M.MODES[s.mode]);
 
     $('#stSensors').innerHTML = '<tr><th>Gerät</th><th>Wert</th><th></th></tr>' + SENSORS.map(x => {

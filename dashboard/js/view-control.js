@@ -88,6 +88,12 @@
         <button class="btn" data-reset="consume">Verbrauchszähler zurücksetzen</button>
         <p class="muted small">Nach dem Laden oder bei neuem Akku auf 0 setzen, sonst stimmen Restlaufzeit und Verbrauch nicht.</p>
       </div>`;
+    const cells = `
+      <div class="consume">
+        <div class="lc-label">Voreinstellung LiPo (füllt Warnung, kritisch, leer und voll aus)</div>
+        <div class="chips" id="cellChips">${[3, 4, 5, 6].map(n => `<button class="chip" data-cells="${n}">${n}S</button>`).join('')}</div>
+        <p class="muted small">Pro Zelle: voll 4,2 V, leer 3,3 V, Warnung 3,6 V, kritisch 3,4 V. Danach «Senden» drücken. Das sind Schätzwerte, unter Last sinkt die Spannung.</p>
+      </div>`;
     const lte = `
       <div class="consume">
         <div class="kv">
@@ -102,7 +108,7 @@
     $('#paramGroups').innerHTML = Object.entries(groups).map(([g, defs]) => `
       <div class="param-group"><h4>${g}</h4><div class="form">
         ${defs.map(d => M.paramField(d, draft[d.key], draft[d.key] !== s.params[d.key])).join('')}
-      </div>${g === 'Akku' ? consume : g === 'LTE-Daten' ? lte : ''}</div>`).join('');
+      </div>${g === 'Akku' ? cells + consume : g === 'LTE-Daten' ? lte : ''}</div>`).join('');
     updateCounters();
     const n = M.PARAM_DEFS.filter(d => draft[d.key] !== s.params[d.key]).length;
     const tag = $('#pSync');
@@ -127,6 +133,12 @@
     }
   }
   $('#paramGroups').addEventListener('click', async e => {
+    const cb = e.target.closest('[data-cells]');
+    if (cb) {
+      const n = Number(cb.dataset.cells), r = x => Math.round(x * 10) / 10;
+      Object.assign(draft, { battFull: r(4.2 * n), battEmpty: r(3.3 * n), battWarn: r(3.6 * n), battCrit: r(3.4 * n) });
+      return renderParams();
+    }
     const b = e.target.closest('[data-reset]'); if (!b) return;
     if (b.dataset.reset === 'consume') {
       const ok = await M.confirm({
@@ -152,6 +164,8 @@
     renderParams();
   });
   $('#pSend').addEventListener('click', () => {
+    if (draft.battFull <= draft.battEmpty + 1) return M.toast('Akku «voll» muss mindestens 1 V über «leer» liegen', 'warn');
+    if (draft.battCrit >= draft.battWarn) return M.toast('Akku «kritisch» muss unter «Warnschwelle» liegen', 'warn');
     if (draft.pumpOff >= draft.pumpOn) return M.toast('Pumpe «aus unter» muss kleiner sein als «ein ab»', 'warn');
     M.actions.sendParams(draft);
   });

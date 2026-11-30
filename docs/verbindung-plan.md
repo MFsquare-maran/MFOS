@@ -23,6 +23,8 @@ Ziel des Besitzers: erst alles fertig einbauen, **die Regler-Tests auf dem Wasse
 
 - **Dashboard «Echte Daten»** (`dashboard/js/live.js`, nur mit einer Attrappe des MQTT-Clients im Browser geprüft, nicht gegen den echten Server): Telemetrie in den Zustand, Quittungen, `getParams` beim Verbinden, `setParams` aus Einstellungen. Server: optionaler Dashboard-Benutzer (`MQTT_DASH_USER`/`MQTT_DASH_PASSWORD`, ACL: lesen `mfos/+/telemetry|status|event|ack|tune`, schreiben `mfos/+/cmd`), CSP erlaubt `wss://mfos.mfsquare.ch`. **Stack in Portainer neu starten, nachdem die Variablen gesetzt sind.**
 
+- **Echtbetrieb zeigt Unbekanntes als «–»** (Licht, LTE-Daten, Mission, Home-Entfernung, Verbrauch/Restlaufzeit solange das Boot `bat_mah` nicht sendet, Gas/Ruder solange `cmd_*` fehlt). Akku-Prozent aus `battEmpty`/`battFull`, im Dashboard mit Voreinstellung 3S bis 6S LiPo setzbar und im Boot gespeichert.
+
 ## Noch zu bauen, in dieser Reihenfolge
 
 1. **Firmware: WLAN** (Station) aus `[wifi]` der INI, Standard `net.mode = wifi`. Kein LTE-Code, solange nicht befohlen.

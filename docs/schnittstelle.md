@@ -194,6 +194,8 @@ Parameter gehören dem Boot (Flash) und werden mit `setParams` geändert. Das Bo
 | `telemetry` | Text | `1 s` | `100 ms`, `200 ms`, `500 ms`, `1 s`, `2 s`, `5 s`, `10 s` | Boot | Sendeintervall der schnellen Werte |
 | `battWarn` | V | 14.4 | 6–17 | Dashboard | Akku-Warnung (4S-Akku angenommen) |
 | `battCrit` | V | 13.8 | 6–17 | Dashboard, Boot | kritisch; das Boot soll hier handeln (offen, siehe 13) |
+| `battEmpty` | V | 13.6 | 6–17 | Dashboard | Spannung bei 0 % (Ladezustand aus der Spannung, Schätzung) |
+| `battFull` | V | 16.8 | 6–17 | Dashboard | Spannung bei 100 %, muss über `battEmpty` liegen |
 | `battCap` | mAh | 5000 | 500–20000 | Dashboard | für die Restlaufzeit |
 | `escWarn` | °C | 60 | 30–120 | Dashboard | ESC-Warnung |
 | `escCrit` | °C | 75 | 30–120 | Dashboard, Boot | kritisch; das Boot soll hier Gas reduzieren (offen) |

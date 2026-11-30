@@ -34,9 +34,9 @@
     ['Strom', () => M.fmt(s.power.a, 1), 'A'],
     ['Leistung', () => M.fmt(s.power.w, 0), 'W'],
     ['Akku', () => M.fmt(M.soc(s.power.v), 0), '%'],
-    ['Verbraucht', () => M.fmt(s.power.mah, 0), 'mAh'],
-    ['Energie', () => M.fmt(s.power.wh, 1), 'Wh'],
-    ['Restlaufzeit', () => M.fmtDur(Math.max(0, s.params.battCap - s.power.mah) / Math.max(s.power.a * 1000, 1) * 3600), ''],
+    ['Verbraucht', () => M.isUnknown('used') ? '–' : M.fmt(s.power.mah, 0), 'mAh'],
+    ['Energie', () => M.isUnknown('used') ? '–' : M.fmt(s.power.wh, 1), 'Wh'],
+    ['Restlaufzeit', () => M.isUnknown('rem') ? '–' : M.fmtDur(Math.max(0, s.params.battCap - s.power.mah) / Math.max(s.power.a * 1000, 1) * 3600), ''],
     ['Innenraum', () => M.fmt(s.temps.hull, 1), '°C', () => s.temps.hull >= s.params.hullWarn ? 'warn' : ''],
     ['ESC-Temperatur', () => M.fmt(s.temps.esc, 1), '°C', () => s.temps.esc >= s.params.escCrit ? 'crit' : s.temps.esc >= s.params.escWarn ? 'warn' : ''],
     ['Luftdruck', () => M.fmt(s.pressure, 1), 'hPa']

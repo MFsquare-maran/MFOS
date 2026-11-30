@@ -22,6 +22,7 @@
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include "MqttLink.h"
+#include "SpeedFilter.h"
 #include <time.h>           // Sicherheitsschicht (scharf, NOT-AUS, Modus, Funk, Verbindung)
 
 #define TIC1_MS 10      // Update-Periode der Lichter [ms]
@@ -155,6 +156,9 @@ static void evPush(uint8_t type, const char* reason) {
 bool     outputsAttached = false;                      // PWM fuer ESC und Servo ist eingerichtet (erst nach der ersten Freigabe)
 static volatile bool    motorReleasedView = false;     // Abbild fuer die Ausgabe in loop()
 static volatile uint8_t armedView = 0, estopView = 0, modeView = 0;
+static volatile float   throttleView = 0, rudderView = 50;   // Abbild der Ausgabe an ESC und Servo (fuer Telemetrie)
+// Tempo: GPS mit Stillstandserkennung durch die IMU (lib/Speed). Stufe 1; die Fusion mit der Beschleunigung kommt nach Messungen auf dem Wasser.
+static SpeedFilter speedFilter;
 
 // ---- Kuehlpumpe (Ersatzregel, bis es eine Temperaturregel und das Dashboard gibt) ----
 //  Gemessen (Hardware-Test): die Pumpe foerdert erst ab etwa 70 % PWM, darum nur aus oder 100 %.
@@ -224,6 +228,8 @@ void controllerTask(void* param) {
     VEHICLE_LOCK();
     vehicle::Outputs vout = vehicleCore.tick(vin);
     motorReleasedView = vout.motorReleased;
+    throttleView = vout.throttlePct;
+    rudderView = vout.rudderPct;
     armedView = vehicleCore.armed() ? 1 : 0;
     estopView = vehicleCore.estopActive() ? 1 : 0;
     modeView = (uint8_t)vehicleCore.mode();
@@ -500,9 +506,11 @@ static void sendTelemetry(bool slow) {
   if (gps.hasFix()) {
     d["lat"] = gps.getLat();
     d["lon"] = gps.getLon();
-    d["speed"] = gps.getSpeedKmh();
     d["course"] = gps.getCourse();
   }
+  if (speedFilter.valid()) d["speed"] = speedFilter.kmh();      // ohne Fix kein Tempo (nichts erfinden)
+  d["cmd_throttle"] = (float)throttleView;
+  d["cmd_rudder"] = (float)rudderView;
   d["fix"] = gps.hasFix();
   if (imu.hasHeading()) d["heading"] = imu.getHeading();
   d["roll"] = imu.getRoll();
@@ -903,6 +911,15 @@ void loop() {
     //   danach Flag «Frame verloren» und Flag «Failsafe» des letzten Frames (0/1)
     static uint32_t tFastMs = 0;
     static uint32_t tSlowMs = 0;
+    {   // Tempo-Filter alle 200 ms nachfuehren (GPS + Ruhe der IMU + Gasbefehl)
+      static uint32_t tSpeedMs = 0;
+      if (millis() - tSpeedMs >= 200) {
+        tSpeedMs = millis();
+        float gyro = sqrtf(imu.getGyroX() * imu.getGyroX() + imu.getGyroY() * imu.getGyroY() + imu.getGyroZ() * imu.getGyroZ());
+        float acc = sqrtf(imu.getAccelX() * imu.getAccelX() + imu.getAccelY() * imu.getAccelY() + imu.getAccelZ() * imu.getAccelZ());
+        speedFilter.update(millis(), gps.hasFix(), gps.getSpeedKmh(), gps.getSats(), gps.getHdop(), (float)throttleView, gyro, acc);
+      }
+    }
     if (streamActive(rcStreamUntil) && millis() - tFastMs >= 100) {
       tFastMs = millis();
       Serial.printf("RC,%lu,%d,%.0f,%.0f,%u,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d\r\n", (unsigned long)millis(), rc.hasSignal() ? 1 : 0, rc.getLinkQuality(), rc.getFrameRate(),
@@ -946,8 +963,8 @@ void loop() {
     Serial.printf("  Pumpe: %.0f %%\r\n", (float)pumpTargetPct);
 
     if (gps.hasFix()) {
-        Serial.printf("  GPS: %.6f, %.6f  %.1f km/h  %.0f°  Sats %d  HDOP %.1f  (%lu Baud, %.0f Hz)\r\n",
-        gps.getLat(), gps.getLon(), gps.getSpeedKmh(), gps.getCourse(), gps.getSats(), gps.getHdop(), (unsigned long)gps.getBaud(), gps.getRateHz());
+        Serial.printf("  GPS: %.6f, %.6f  %.1f km/h roh, %.1f km/h gefiltert%s  %.0f°  Sats %d  HDOP %.1f  (%lu Baud, %.0f Hz)\r\n",
+        gps.getLat(), gps.getLon(), gps.getSpeedKmh(), speedFilter.valid() ? speedFilter.kmh() : 0.0f, speedFilter.still() ? " (steht)" : "", gps.getCourse(), gps.getSats(), gps.getHdop(), (unsigned long)gps.getBaud(), gps.getRateHz());
     } else {
         Serial.printf("  GPS: kein Fix (Sats %d)\r\n", gps.getSats());
     }
