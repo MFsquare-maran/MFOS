@@ -21,7 +21,7 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 - **Kurs (Heading)** war nur drinnen ungültig (Magnetfeld 1,4 G statt 0,45 G); draussen und mit laufendem Motor ungemessen. Ohne gültigen Kurs und ohne Fahrt stoppt das Boot in AUTO/RTH nach 3 s.
 - **Verbindungs-Failsafe:** das Dashboard sendet alle 2 s `ping`, fehlt er länger als `linkTimeout` (10 s), stoppt das Boot und entschärft (nicht im Werkstattmodus). Verdeckte Browser-Tabs bremsen den Herzschlag: während einer Fahrt das Dashboard sichtbar lassen oder `linkTimeout` erhöhen.
 - **Verbindungsabbrüche des Dashboards** (Mosquitto: `exceeded timeout`, etwa nach 1 Minute): Ursache vermutlich gebremster Zeitgeber im Browser. Behoben mit Keepalive 90 s, schnellerem Neuaufbau (1 s) und 8 s Gnadenfrist. **Noch nicht bestätigt, ob es weg ist.**
-- **Spitzen in der 3D-Karte:** vermutlich Canvas-Verfälschung von Brave (Rotkanal ±1 = 256 m). Höhenkacheln werden jetzt gesäubert (Version 108). Dashboard Version 109 ist im Einsatz (Besitzer: «passt soweit»), ob die Spitzen weg sind, wurde nicht ausdrücklich bestätigt.
+- **Spitzen in der 3D-Karte:** vermutlich Canvas-Verfälschung von Brave (Rotkanal ±1 = 256 m). Höhenkacheln werden jetzt gesäubert (Version 108). **Bestätigt (30.11.): die Spitzen sind weg**, Ursache war sehr wahrscheinlich das Verfälschen der Höhenwerte durch den Browser (Brave).
 - **Tempo-Filter, WLAN-Sparmodus aus, Seriennummer `seq` in der Telemetrie:** eingebaut, am Boot teils bestätigt (Stand 0).
 
 ### Entscheidungen von heute
