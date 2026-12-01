@@ -18,7 +18,8 @@ firmware/TESTS/           Testwerkzeuge für die Sensoren (nicht die Hauptfirmwa
   hw_test/                Hardware-Test mit der Test-Firmware MFOS_hwtest (firmware/firmware/src/HWTEST): Servo, Motor, Strom, Temperaturen, LEDs, Pumpe, GPS in einem Skript, python hw_test.py --port COMxx
 dashboard/                HTML/CSS/JS ohne Build, Mockup mit Simulation (js/state.js)
 deploy/                   Server als Docker-Compose-Stack für Portainer (siehe unten)
-  docker-compose.yml      mosquitto (MQTT, Klartext), web (Caddy, Passwortschutz, Dashboard), hinter einem Reverse Proxy
+  docker-compose.yml      mosquitto (MQTT, Klartext), auth (Login-Dienst), web (Caddy, Dashboard hinter dem Login), hinter einem Reverse Proxy
+  auth/                   Login-Dienst (Python, nur Standardbibliothek): server.py, static/ (Anmeldeseite, Logo, Hintergrundbild)
   .env.example            Vorlage der Einstellungen; echte Werte nur in Portainer oder in .env (nie in Git)
 docs/schnittstelle.md     VERTRAG Boot ↔ Dashboard (einzige Quelle der Wahrheit)
 docs/firmware-aufgaben.md  Sammelliste: was die Firmware können muss (mit Status)
@@ -53,7 +54,8 @@ Es gibt **keine automatischen Tests**. Dashboard-Änderungen im Browser prüfen 
 - Shell-Skripte und Container-Dateien **mit LF-Zeilenenden** (`.gitattributes` erzwingt es), POSIX-`sh` (Alpine/BusyBox), kein Bash-Spezifisches.
 - Mosquitto-Konfiguration: Kommentare nur in eigenen Zeilen (keine am Zeilenende). Listener-Optionen wie `max_connections` **hinter** den jeweiligen `listener` schreiben, sonst legt Mosquitto einen zusätzlichen Standard-Listener auf Port 1883 an («Address in use»). `per_listener_settings` nicht verwenden (veraltet).
 - Auf dem Entwicklungsrechner läuft **kein Docker**, Änderungen am Stack sind dort nicht startbar. Skripte mit `bash -n` prüfen, `docker-compose.yml` mit einem YAML-Parser, erzeugte Konfiguration mit einem Attrappen-Test, und **ehrlich sagen, dass der echte Start erst in Portainer geprüft wird**. Die Rückmeldung kommt dann über die Container-Logs des Besitzers.
-- Das Dashboard läuft unter strenger CSP (siehe `deploy/web/Caddyfile`): keine Inline-Skripte, keine neuen Fremd-Domains ohne Eintrag dort.
+- Das Dashboard läuft unter strenger CSP (siehe `deploy/web/Caddyfile`): keine Inline-Skripte, keine neuen Fremd-Domains ohne Eintrag dort. Dasselbe gilt für die Anmeldeseite (`deploy/auth/static/`, keine Inline-Skripte).
+- **Anmeldung:** Caddy fragt per `forward_auth` bei `auth:9091/auth/verify`. `/login`, `/auth/*` und `/mqtt` sind ohne Sitzung erreichbar, alles andere nicht. Benutzer und Passwort sind `DASHBOARD_USER`/`DASHBOARD_PASSWORD` (gleiche Regeln wie vorher: mindestens 20 Zeichen, kein Platzhalter). Der Dienst bekommt keinen Port nach aussen.
 
 ## Dashboard: Konventionen
 
@@ -135,7 +137,7 @@ Befehlsform: `{"id","cmd","args","ts","ttl_ms"}`. Das Dashboard berechnet Akku-P
 
 ## Offene Entscheidungen
 
-0. **Login-Bildschirm und Logout-Knopf** fürs Dashboard (heute nur Basic Auth: Browser-Fenster, kein Abmelden). Optionen und Empfehlung (Login im Backend) in `docs/stand-und-naechste-schritte.md`, Abschnitt 4. **Noch nicht entschieden und nicht gebaut.**
+0. **Login-Bildschirm und Logout-Knopf** fürs Dashboard: **gebaut am 01.12.** als eigener Login-Dienst `deploy/auth/` (Option E, Passwort ohne Zweitfaktor, ein Benutzer, Sitzung im Speicher, Sperre nach Fehlversuchen, Abmelden-Knopf in der Kopfleiste). Der Dienst ist am PC getestet, das Zusammenspiel mit Caddy und Docker **erst in Portainer**. Zweitfaktor und mehrere Benutzer sind offen (kämen mit dem Backend). Details: `deploy/README.md`, Abschnitt «Anmeldung».
 0d. **Missionsplaner erweitert (Dashboard fertig, Boot offen):** Abschnittseinstellungen (Tempo, Radius, Warten, Licht je Wegpunkt), Muster im Suchgebiet (Bahnen, Schnecke, `js/plan.js`), Vorlagen, Werkzeuge mit Rückgängig, Sperrflächen im Fahrgebiet, Vorschau im Zeitraffer, Akku-Reserve, Runden und «Weiter ab», Replay mit Plan-Vergleich. Vertrag: `docs/schnittstelle.md` 5 und 6c. Später (Backend nötig): Zeitplan und mehrere Boote.
 0c. **Fahrgebiet (Pflicht):** im **Dashboard gebaut** (`js/fence.js` Rechnung, `js/view-fence.js` Zeichnen im Missionsplaner, Checkliste, Rückweg im Gebiet beim Return Home, 3D-Linie und -Wand). Vertrag: `docs/schnittstelle.md` 6b (`setFence`). **Im Boot** seit 30.11. in `firmware/firmware/lib/Nav/` (PC-geprüft, am Boot nicht gebaut/geprüft): setFence/getFence, Stopp beim Verlassen. **Offen:** Test am Boot und auf dem Wasser. Nicht wieder durch einen Kreis ersetzen: der Besitzer will ein selbst gezeichnetes Netz.
 0b. **Seite «Tuning»** (vier Regler: Tempo, Kurs, Gierrate, Bahn, dazu Ruder, Gas, Annäherung, Filter, Strombegrenzung): **als Mockup gebaut** (`js/tune-defs.js` = Werteliste, Grenzen, Standardwerte; `js/tune-sim.js` = Platzhalter-Boot für die Sprungtests; `js/view-tuning.js`). Vertrag: `docs/schnittstelle.md` 6a, Begründung und offene Hardwarefragen: `docs/regler.md`. Die Standardwerte und das Platzhalter-Boot sind **nicht gemessen**. Die Firmware hat bisher keinen Regler.

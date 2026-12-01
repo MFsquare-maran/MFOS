@@ -353,4 +353,30 @@
   M.hydrateIcons();
   renderTopbar();
   renderAlarms();
+
+  /* Abmelden: der Knopf erscheint nur, wenn die Seite ueber den Login-Dienst ausgeliefert wird (/auth/me antwortet mit dem Benutzer).
+     Beim lokalen Test ohne Login-Dienst bleibt er versteckt. Abmelden beendet die Sitzung im Dienst, trennt die MQTT-Verbindung und
+     vergisst das MQTT-Passwort des Dashboards im Browser. */
+  (function () {
+    const btn = $('#logoutBtn'); if (!btn) return;
+    fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j && j.user) { btn.hidden = false; btn.title = `Angemeldet als ${j.user}. Klick meldet ab.`; } })
+      .catch(() => { /* kein Login-Dienst: Knopf bleibt versteckt */ });
+    btn.addEventListener('click', async () => {
+      const s = M.state, busy = M.source === 'real' && s.armed && (s.mode === 'AUTO' || s.mode === 'RTH' || s.mode === 'SOFT');
+      const ok = await M.confirm({
+        title: 'Abmelden?',
+        text: busy
+          ? `Das Boot ist unterwegs (Modus ${s.mode}). Ohne Dashboard fehlt dem Boot der Herzschlag und es stoppt nach dem Verbindungs-Timeout (${s.params.linkTimeout} s). Trotzdem abmelden?`
+          : 'Die Sitzung wird beendet. Zum Weiterarbeiten meldest du dich neu an.',
+        confirmLabel: 'Abmelden', danger: busy
+      });
+      if (!ok) return;
+      try { if (M.live) M.live.disconnect(); } catch (e) { /* ignore */ }
+      try { sessionStorage.removeItem('mfos-live-pw'); localStorage.removeItem('mfos-live-pw'); } catch (e) { /* ignore */ }
+      try { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'mfos' } }); } catch (e) { /* ignore */ }
+      location.href = '/login';
+    });
+  })();
 })();

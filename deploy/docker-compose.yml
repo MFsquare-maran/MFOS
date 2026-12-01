@@ -70,7 +70,35 @@ services:
       retries: 3
       start_period: 15s
 
-  # Web-Server: Passwortschutz, Sicherheits-Header, Dashboard; optional MQTT ueber WebSocket unter /mqtt
+  # Login-Dienst: eigene Anmeldeseite, Sitzung (Cookie), Abmelden, Sperre nach Fehlversuchen. Nur Python-Standardbibliothek.
+  # Wird NICHT veroeffentlicht: nur der Web-Server (Caddy) erreicht ihn im Docker-Netz (forward_auth). Sitzungen liegen im Speicher:
+  # ein Neustart des Dienstes meldet alle ab. Keine dauerhaften Daten, darum kein Datenordner.
+  auth:
+    <<: *hardening
+    build:
+      context: ./auth
+      # Basis-Bild bei jedem Bau neu pruefen (Sicherheits-Updates)
+      pull: true
+    pull_policy: build
+    image: mfos-auth:local
+    container_name: mfos-auth
+    user: "10002:10002"
+    environment:
+      DASHBOARD_USER: ${DASHBOARD_USER:?DASHBOARD_USER fehlt}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?DASHBOARD_PASSWORD fehlt}
+      AUTH_SESSION_HOURS: ${AUTH_SESSION_HOURS:-12}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+    tmpfs:
+      - /tmp:uid=10002,gid=10002,mode=1777,size=4m,noexec,nosuid
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9091/auth/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Web-Server: Sicherheits-Header, Dashboard hinter dem Login (forward_auth), optional MQTT ueber WebSocket unter /mqtt
   web:
     <<: *hardening
     build:
@@ -85,9 +113,7 @@ services:
     user: "10001:10001"
     depends_on:
       - mosquitto
-    environment:
-      DASHBOARD_USER: ${DASHBOARD_USER:?DASHBOARD_USER fehlt}
-      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?DASHBOARD_PASSWORD fehlt}
+      - auth
     ports:
       # Nur an der LAN-Adresse dieses Servers, fuer den Proxy. Nie 0.0.0.0 (kein TLS auf diesem Port).
       - "${WEB_BIND:?WEB_BIND fehlt (LAN-Adresse dieses Servers, z. B. 192.168.1.20, nie 0.0.0.0)}:${WEB_PORT:-8080}:8080"

@@ -13,7 +13,8 @@ Internet ──TLS──▶ Reverse Proxy (Server 1) ──Klartext, nur im LAN�
 
 | Container | Aufgabe | Interner Port | Ins Internet |
 |---|---|---|---|
-| `mfos-web` | Caddy: Passwortschutz, Sicherheits-Header, liefert das Dashboard aus, optional MQTT-WebSocket unter `/mqtt` | 8080 (HTTP) | nein, nur der Proxy im LAN |
+| `mfos-web` | Caddy: Sicherheits-Header, liefert das Dashboard aus (nur mit Anmeldung), optional MQTT-WebSocket unter `/mqtt` | 8080 (HTTP) | nein, nur der Proxy im LAN |
+| `mfos-auth` | Login-Dienst: eigene Anmeldeseite, Sitzung, Abmelden, Sperre nach Fehlversuchen | 9091 (nur im Docker-Netz) | nein, nicht veröffentlicht |
 | `mfos-mosquitto` | MQTT-Broker: Anmeldung Pflicht, Rechte pro Boot | 1883 (Klartext), 9001 (WebSocket, optional, nur intern) | nein, nur der Proxy im LAN |
 
 Weil der Proxy auf einem **anderen Server** läuft, gibt es kein gemeinsames Docker-Netz. Der Stack veröffentlicht die Ports `8080` und `1883` deshalb **an der LAN-Adresse dieses Servers** (`WEB_BIND`, `MQTT_BIND`), und der Proxy spricht sie über diese Adresse an. Beide Variablen sind Pflicht, damit nicht versehentlich alle Netzwerkkarten offen sind.
@@ -71,7 +72,7 @@ Weil hier nichts verschlüsselt, ist der Proxy dafür verantwortlich. Das sind d
 
 1. **HTTPS mit gültigem Zertifikat** für `mfos.mfsquare.ch` (Let's Encrypt), HTTP wird auf HTTPS umgeleitet (*Force SSL*).
 2. **Proxy Host** `mfos.mfsquare.ch` → Schema `http`, Weiterleiten an die **LAN-Adresse dieses Servers** (`WEB_BIND`), Port `8080`.
-3. **Keine Access List des Proxys einschalten.** Das Dashboard hat sein eigenes Passwort (HTTP Basic Auth). Zwei Basic-Auth-Schichten nutzen denselben Header und blockieren sich gegenseitig.
+3. **Keine Access List des Proxys einschalten.** Das Dashboard hat seine eigene Anmeldeseite (Dienst `mfos-auth`). Eine zweite Passwortabfrage davor würde stören.
 4. **Die Verwaltungsoberfläche des Proxys nicht öffentlich** erreichbar machen (bei Nginx Proxy Manager Port 81).
 5. **MQTT für das Boot verschlüsseln**, siehe nächster Abschnitt. Das ist der wichtigste Punkt.
 
@@ -177,12 +178,23 @@ Ein Boot kann nie ein anderes Boot lesen oder steuern.
 | Stack | Die CSP erlaubt Bilder (`img-src`) nur von `wmts.geo.admin.ch` (swisstopo-Karte), `s3.amazonaws.com` (Höhenkacheln) und Esri; dabei sieht der Server die Kartenausschnitte, die das Dashboard anzeigt | Daten an unbekannte Server |
 | Stack | Offizielle Basis-Bilder, Dependabot meldet wöchentlich neue Versionen | Veraltete, verwundbare Software |
 
+## Anmeldung (Dienst `mfos-auth`)
+
+Das Dashboard ist nicht mehr mit HTTP Basic Auth geschützt, sondern mit einer **eigenen Anmeldeseite** (`/login`, im Stil des Dashboards, mit Hintergrundbild `auth/static/background.jpg`). Benutzer und Passwort sind weiterhin `DASHBOARD_USER` und `DASHBOARD_PASSWORD` (mindestens 20 Zeichen, kein Platzhalter, sonst startet der Dienst nicht).
+
+- **Ablauf:** Caddy fragt für jede Seite per `forward_auth` bei `auth:9091/auth/verify` nach. Ohne gültige Sitzung kommt die Weiterleitung auf `/login`, danach zurück auf die gewünschte Seite.
+- **Sitzung:** zufälliges Cookie `mfos_session` (`HttpOnly`, `Secure`, `SameSite=Strict`), Standard 12 Stunden (`AUTH_SESSION_HOURS`). Im Dienst liegt nur ein Hash. **Abmelden** (Knopf oben im Dashboard) löscht die Sitzung im Dienst. Ein Neustart des Dienstes meldet alle ab.
+- **Sperre:** 5 Fehlversuche pro Adresse oder 30 insgesamt in 15 Minuten sperren die Anmeldung für 15 Minuten, jeder Fehlversuch kostet 1 s. Die Meldung sagt nie, ob Benutzer oder Passwort falsch war. Die Adresse kommt aus `X-Forwarded-For` des Proxys.
+- **Was ohne Anmeldung erreichbar bleibt:** `/login`, `/auth/*` (nur Anmeldung, Abmelden, Statusabfrage) und `/mqtt` (das Boot meldet sich dort mit seinen eigenen MQTT-Zugangsdaten an, das Dashboard mit dem Dashboard-Benutzer des Brokers).
+- **Der Proxy:** keine Access List, und `Websockets Support` für `/mqtt` bleibt an. Sonst ändert sich beim Proxy nichts.
+- **Hintergrundbild tauschen:** Datei `auth/static/background.jpg` ersetzen und den Stack neu bauen («Pull and redeploy»). Das Bild wird 5 Minuten im Browser zwischengespeichert.
+- **Nicht von hier geprüft:** Der Dienst selbst läuft und ist am PC getestet (Anmelden, falsches Passwort, Sperre, Abmelden, Weiterleitung). Das Zusammenspiel mit Caddy und Docker kann ich nicht starten, das siehst du erst in Portainer.
+
 ## Grenzen, ehrlich gesagt
 
 - **Proxy → Server ist unverschlüsselt.** Wer im selben LAN mitlesen kann, sieht Dashboard-Passwort und MQTT-Passwörter. Das LAN muss vertrauenswürdig sein, sonst VPN dazwischen.
 - **Die Verschlüsselung hängt am Proxy.** Der Stack kann nicht prüfen, ob dein Proxy TLS wirklich für MQTT macht. Ein falsch eingestellter Stream (ohne TLS) schickt Passwörter im Klartext. Das unbedingt testen (zum Beispiel mit einem Paketmitschnitt oder indem ein Verbindungsversuch ohne TLS scheitern muss).
-- **Kein Login-Bildschirm und kein Abmelden.** HTTP Basic Auth zeigt das Passwortfenster des Browsers, der Browser merkt sich die Zugangsdaten bis zum Schliessen, ein Logout-Knopf ist damit nicht sauber möglich. Eine echte Login-Seite (mit Abmelden, Sperre, Zweitfaktor) ist offen: `docs/stand-und-naechste-schritte.md`, Abschnitt 4.
-- **Kein Zweitfaktor, keine Sperre bei Fehlversuchen.** Die Anmeldung ist ein Passwort per HTTP Basic Auth. Gegen Raten hilft nur die Länge (32 zufällige Zeichen sind praktisch nicht zu erraten). Wer es besser will: das Dashboard nur per **VPN** (WireGuard, Tailscale) erreichbar machen, oder davor Authelia, CrowdSec oder Cloudflare Access setzen.
+- **Anmeldung: eigene Login-Seite, aber ohne Zweitfaktor.** Seite, Sitzung (Cookie), Abmelden und Sperre nach Fehlversuchen gibt es (siehe «Anmeldung»). Es gibt **keinen Zweitfaktor** und nur **ein** Benutzerkonto. Sitzungen liegen im Speicher: ein Neustart des Dienstes meldet alle ab. Gegen Raten hilft zusätzlich die Länge (32 zufällige Zeichen). Wer mehr will: das Dashboard nur per **VPN** (WireGuard, Tailscale) erreichbar machen.
 - **MQTT hat keine eingebaute Bremse für Raten.** Auch hier schützt die Passwortlänge. `max_connections` ist auf 100 begrenzt. Der Broker sieht nur die Adresse des Proxys, nicht die des Boots.
 - **Das Boot-Passwort liegt im Flash der Firmware.** Wer das Boot in die Hand bekommt, kann es auslesen. Dann das Passwort in den Variablen ändern und neu starten.
 - **Geheimnisse in Portainer:** Wer Portainer- oder Docker-Zugriff hat, sieht die Umgebungsvariablen. Portainer gut absichern (starkes Passwort, Zweitfaktor, nicht öffentlich).
@@ -203,9 +215,10 @@ Ein Boot kann nie ein anderes Boot lesen oder steuern.
 
 ```
 deploy/
-├── docker-compose.yml     der Stack (mosquitto, web)
+├── docker-compose.yml     der Stack (mosquitto, auth, web)
 ├── .env.example           Vorlage der Einstellungen (echte Werte nie ins Repository)
 ├── mosquitto/             Broker: Konfigurations- und Rechte-Vorlage, Startskript mit Passwortprüfung
-├── web/                   Caddy: Caddyfile (Header, Passwortschutz, /mqtt), Startskript, Dashboard-Dateien
+├── auth/                  Login-Dienst (Python): server.py, static/ (Anmeldeseite, Logo, Hintergrundbild)
+├── web/                   Caddy: Caddyfile (Header, forward_auth, /mqtt), Startskript, Dashboard-Dateien
 └── tools/                 gen-secrets.sh und .ps1 für starke Passwörter
 ```

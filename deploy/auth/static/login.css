@@ -1,0 +1,105 @@
+/* Anmeldeseite im Stil des Dashboards (gleiche Farben wie dashboard/css/style.css). Hell und Dunkel folgen dem Geraet.
+   Hintergrund: static/background.jpg (Sonnenuntergang ueber dem Wasser, vom Besitzer geliefert). Fehlt die Datei, gilt der Farbverlauf. */
+:root {
+  --bg: #0a1620;
+  --panel: #112230;
+  --panel2: #0d1c28;
+  --line: #21384a;
+  --text: #e5edf3;
+  --muted: #8ba3b5;
+  --accent: #2cb9f5;
+  --accent-ink: #04202e;
+  --crit: #ff5c6c;
+  --radius: 14px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #eef3f7;
+    --panel: #ffffff;
+    --panel2: #f4f8fb;
+    --line: #d6e1e9;
+    --text: #11202b;
+    --muted: #5b7385;
+    --accent: #0b8ccf;
+    --accent-ink: #ffffff;
+    --crit: #d93a4b;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.bg {
+  position: fixed; inset: 0; z-index: 0;
+  background:
+    linear-gradient(180deg, rgba(6, 14, 22, .38), rgba(6, 14, 22, .62)),
+    url("/auth/static/background.jpg") 37% center / cover no-repeat,
+    linear-gradient(180deg, var(--panel2), var(--bg));
+}
+.wrap {
+  position: relative; z-index: 1;
+  min-height: 100%;
+  display: grid; place-items: center;
+  padding: 24px 16px;
+}
+.card {
+  width: 100%; max-width: 380px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 30px 26px 22px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
+  backdrop-filter: blur(8px);
+}
+.logo { display: block; margin: 0 auto 6px; }
+h1 { margin: 0; text-align: center; font-size: 26px; letter-spacing: .16em; }
+.sub { margin: 2px 0 22px; text-align: center; color: var(--muted); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+form { display: grid; gap: 6px; }
+label { font-size: 13px; color: var(--muted); margin-top: 8px; }
+input[type="text"], input[type="password"] {
+  width: 100%;
+  padding: 11px 12px;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  outline: none;
+}
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.pw { position: relative; }
+.pw input { padding-right: 76px; }
+.ghost {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  background: transparent; color: var(--muted);
+  border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.ghost:hover { color: var(--text); }
+.primary {
+  margin-top: 16px;
+  width: 100%;
+  padding: 12px;
+  background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 10px;
+  font: inherit; font-weight: 600; letter-spacing: .02em; cursor: pointer;
+}
+.primary:hover { filter: brightness(1.08); }
+.primary:disabled { opacity: .6; cursor: wait; }
+.err {
+  background: color-mix(in srgb, var(--crit) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--crit) 55%, transparent);
+  color: var(--crit);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.foot { margin: 18px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
+@media (max-width: 420px) { .card { padding: 24px 18px 18px; } }
+@media (prefers-reduced-motion: no-preference) { .card { animation: in .35s ease-out; } @keyframes in { from { opacity: 0; transform: translateY(8px); } } }

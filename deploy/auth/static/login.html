@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<title>MFOS Anmeldung</title>
+<link rel="icon" type="image/svg+xml" href="/auth/static/logo.svg">
+<link rel="stylesheet" href="/auth/static/login.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<main class="wrap">
+  <section class="card" aria-labelledby="t">
+    <img class="logo" src="/auth/static/logo.svg" alt="" width="84" height="84">
+    <h1 id="t">MFOS</h1>
+    <p class="sub">Modellboot</p>
+    <form method="post" action="/login" autocomplete="on">
+      {{ERROR}}
+      <input type="hidden" name="next" value="{{NEXT}}">
+      <label for="user">Benutzername</label>
+      <input id="user" name="user" type="text" value="{{USER}}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
+      <label for="pw">Passwort</label>
+      <div class="pw">
+        <input id="pw" name="password" type="password" autocomplete="current-password" required>
+        <button type="button" id="show" class="ghost" aria-label="Passwort anzeigen" aria-pressed="false">Zeigen</button>
+      </div>
+      <button type="submit" class="primary">Anmelden</button>
+    </form>
+    <p class="foot">Nur für den Besitzer. Die Verbindung ist verschlüsselt.</p>
+  </section>
+</main>
+<script src="/auth/static/login.js"></script>
+</body>
+</html>

@@ -45,10 +45,16 @@ http://127.0.0.1:8081 {
 		reverse_proxy mosquitto:9001
 	}
 
-	# Alles andere (das Dashboard) hinter dem Passwort
+	# Anmeldeseite und Abmelden: der Login-Dienst. Diese Pfade brauchen keine Anmeldung (sonst kaeme man nie hinein).
+	@auth path /login /auth/*
+	handle @auth {
+		reverse_proxy auth:9091
+	}
+
+	# Alles andere (das Dashboard) nur mit gueltiger Sitzung. Ohne Sitzung leitet der Login-Dienst auf /login um.
 	handle {
-		basic_auth {
-			{$DASHBOARD_USER} {$DASHBOARD_HASH}
+		forward_auth auth:9091 {
+			uri /auth/verify
 		}
 		root * /srv
 		file_server

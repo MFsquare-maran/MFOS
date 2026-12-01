@@ -34,6 +34,8 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 
 ### Server (Portainer): was zusätzlich zu Abschnitt 2 gesetzt sein muss
 
+**Seit 01.12.:** zusätzlicher Dienst `mfos-auth` (Login). Keine neuen Pflichtvariablen (`DASHBOARD_USER`/`DASHBOARD_PASSWORD` gelten jetzt für die Anmeldeseite), optional `AUTH_SESSION_HOURS`, `AUTH_COOKIE_SECURE`. Beim Proxy bleibt alles wie es ist. Stack neu bauen («Pull and redeploy»), danach ist die Basic-Auth-Abfrage weg und `https://mfos.mfsquare.ch` zeigt die Anmeldeseite.
+
 `MQTT_WEBSOCKETS=true`, `MQTT_DASH_USER`, `MQTT_DASH_PASSWORD` (mindestens 20 Zeichen, nur Buchstaben und Ziffern). Beim Proxy Host «Websockets Support» an. Die CSP (`deploy/web/Caddyfile`) erlaubt `wss://mfos.mfsquare.ch`. Nach Änderungen am Dashboard die Dateien auf den Server bringen und Strg+F5.
 
 ### So geht es weiter (Reihenfolge)
@@ -99,7 +101,11 @@ Internet ──TLS──▶ Reverse Proxy (Server 1) ──Klartext, nur LAN─�
 
 Aus dem Log ersichtlich: Die Passwortprüfung greift, der Datenordner wird beschrieben («Restored 0 …»), und der Web-Server läuft (`serving initial configuration`). Regeln daraus stehen in `CLAUDE.md` (Abschnitt «Server»).
 
-## 4. Offenes Thema: Login-Bildschirm und Logout-Knopf
+## 4. Login-Bildschirm und Logout-Knopf (gebaut am 01.12.2026, noch nicht in Portainer geprüft)
+
+**Entscheidung (01.12.):** Option **E**, ein **eigener kleiner Login-Dienst** (`deploy/auth/`, nur Python-Standardbibliothek) statt Authelia oder Backend. Ohne Zweitfaktor (Besitzer: «nur Login ohne 2 Faktor»). Eigene Anmeldeseite im Stil des Dashboards mit dem Schiff-Logo und dem Sonnenuntergang als Hintergrund (`deploy/auth/static/background.jpg`, vom Besitzer), Sitzung als Cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, 12 h), echtes Abmelden (Knopf «Abmelden» in der Kopfleiste, nur sichtbar hinter dem Login), Sperre nach 5 Fehlversuchen je Adresse (30 insgesamt) für 15 Minuten, offener Redirect und fremde Logout-Aufrufe gesperrt. **Am PC getestet** (curl und Browser: Anmelden, falsch, Sperre, Abmelden, Weiterleitung, Hell und Dunkel, Handy). **Nicht geprüft:** das Zusammenspiel mit Caddy (`forward_auth`) und Docker, das zeigt erst Portainer. **Offen:** Zweitfaktor, mehrere Benutzer, Sitzungen überleben keinen Neustart des Dienstes.
+
+Der folgende Text ist die **ursprüngliche Abwägung vom 28.11.** (Basic Auth war damals der Stand).
 
 **Frage des Besitzers:** Gibt es keinen echten Login-Bildschirm? Und es braucht einen Logout-Knopf.
 
