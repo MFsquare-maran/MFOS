@@ -41,9 +41,19 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 ### Nachtrag 01.12.2026: LTE und Konsole im Dashboard
 
 - **LTE per PPP gebaut** (nur Core 3.x, Umgebung `MFOS_Main_core3`), **nicht gebaut und nicht am Boot geprüft**. Reihenfolge: zuerst die Firmware auf Core 3.x bauen und Grundfunktionen prüfen, dann LTE (APN und PIN im Dashboard unter Einstellungen → Verbindung, «Nur LTE»). Details und Hardware-Risiken: `docs/verbindung-plan.md`.
-- **Konsole im Dashboard** (Status): ersetzt die USB-Konsole bei LTE. Server: Mosquitto neu bauen/starten (neue Rechte für das Thema `console`).
+- **Konsole im Dashboard** (Status): ersetzt die USB-Konsole bei LTE. Server: Mosquitto neu bauen/starten (neue Rechte für das Thema `console`). **Bestätigt (01.12.): Stack neu gebaut, die Konsole im Dashboard geht am Boot (Firmware `MFOS_Main`, Core 2.x).**
+- **Build:** `MFOS_Main` (Core 2.x) baut mit der ganzen neuen Firmware (36,7 % Flash, 17,3 % RAM). `MFOS_Main_core3` ist **noch nicht gebaut**: die Python-Umgebung von PlatformIO (`penv`) war beschädigt (fehlendes `urllib3`), danach scheitert `pioarduino` beim Installieren der Python-Pakete. Besitzer macht das am 02.12. (Plan: `penv` reparieren oder neu anlegen lassen, dann `MFOS_Main_core3` bauen, Grundfunktionen prüfen, dann APN/PIN und LTE).
 - **Login-Seite** (eigener Dienst `mfos-auth`) ist in Portainer bestätigt (Besitzer: «das geht», Sitzung 24 h).
 - **Inbetriebnahme-Assistent auf dem Wasser** (geführte Testfahrten, daraus Parameter berechnen): besprochen, nicht gebaut. Das Ruder (Richtung, Mitte, Grenzen) ist laut Besitzer in Ordnung.
+
+### Offener Fehler (01.12.2026, für den 02.12.): Antworten des Boots bei Einstellungsänderungen sind viel langsamer geworden
+
+Der Besitzer meldet, dass das Boot nach der neuen Firmware (Konsole, LTE-Teile, Navigation) **deutlich langsamer auf Einstellungsänderungen aus dem Dashboard antwortet** (Quittung auf `setParams` und ähnliche Befehle). Vorher ging es schnell. **Ursache nicht untersucht.** Nachzusehen morgen, mit dieser Spur:
+- Ein `setParams` speichert die ganze INI-Datei auf die SD-Karte (`saveSettings()`, Zwischendatei, Löschen, Umbenennen). Seit den neuen Teilen wächst die Datei (Parameter, Abgleich, `[home]`, `[counters]`, `[lte]`), und der Schreibvorgang läuft im `loop()`.
+- Neu im `loop()`: Konsole (Tee mit Warteschlange), Verbrauchszähler, Navigation und ein häufigeres Speichern. Auch `getParams` wird vom Dashboard öfter geholt.
+- Der Herzschlag `ping` (alle 2 s) und `console`-Befehle gehen durch dieselbe Schleife. Dazu passt: der SD-Zugriff ist langsam und blockiert die Schleife, bis er fertig ist.
+- Messen: Zeit von «Senden» bis zur Quittung, mit und ohne SD-Karte, mit der Konsole offen und geschlossen. In der Firmware die Dauer von `saveSettings()` und der Schleife mit `millis()` protokollieren.
+- Mögliche Abhilfe: Speichern nicht im Befehl abwarten, sondern erst quittieren und dann im Hintergrund schreiben, nur geänderte Werte schreiben, die SD-Zugriffe in einen eigenen Task legen.
 
 ### So geht es weiter (Reihenfolge)
 
