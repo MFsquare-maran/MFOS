@@ -41,6 +41,7 @@ Topics, `<id>` ist die Boots-Kennung, zum Beispiel `mfos-1`:
 | `mfos/<id>/status` | Boot → Server | 1, retained | `online`/`offline`; «offline» als Last Will |
 | `mfos/<id>/event` | Boot → Server | 1 | Ereignisse (Abschnitt 4) |
 | `mfos/<id>/tune` | Boot → Server | 1 | aufgezeichneter Verlauf eines Sprungtests (Abschnitt 6a) |
+| `mfos/<id>/console` | Boot → Server | 0 | Zeilen der Konsole für die Konsole im Dashboard, `{"l": "Text"}`. Das Boot sendet sie nur, nachdem das Dashboard sie mit dem Befehl `console` angefordert hat (30 s bis 10 min) |
 | `mfos/<id>/cmd` | Server → Boot | 1 | Befehle (Abschnitt 5) |
 | `mfos/<id>/ack` | Boot → Server | 1 | Quittungen (Abschnitt 5) |
 
@@ -154,7 +155,9 @@ Fehlercodes: `outside_fence` (Wegpunkt oder Boot ausserhalb des Fahrgebiets), `n
 | `setParams` | Objekt, nur die geänderten Schlüssel | – | Parameter speichern (Abschnitt 6). Das Boot prüft jeden Wert (Bereich, `pumpOn` mindestens 2 °C über `pumpOff`), übernimmt alles oder nichts und schreibt auf die SD-Karte. Die Quittung trägt `saved` (`false`: übernommen, aber nicht gespeichert). Textwerte und unbekannte Schlüssel gehören dem Dashboard und werden ignoriert; `telemetry` ist hier eine Zahl in ms |
 | `getParams` | – | – | Quittung `{id, ok:true, params:{…}, netMode, sd}` mit allen Parametern des Boots. Das Dashboard holt sie beim Verbinden (Stand 30.11.: Firmware kann es) |
 | `resetConsumption` | – | – | `bat_mah`, `bat_wh` auf 0, auch im Flash |
-| `resetLteData` | – | – | `data_lte_mb_reset` auf 0 |
+| `resetLteData` | – | – | `data_lte_mb_reset` auf 0 (auch auf der SD-Karte) |
+| `setLte` | `apn`, `pin` (leer = keine) | nicht während LTE | APN und PIN der SIM-Karte auf der SD-Karte speichern. Die PIN wird nie angezeigt oder zurückgesendet |
+| `console` | `line` (eine Konsolenzeile) und/oder `on` (Sekunden mitschneiden, höchstens 600) | – | Konsole im Dashboard. Erlaubt sind nur Anzeigen und harmlose Einstellungen (`help`, `status`, `sensors`, `watch`, `rc`, `quiet`, `params`, `set`, `save`, `stop`, `estop`, `disarm`, `net`, `lte`, `wifi`/`mqtt` ohne Argumente, `reset` nur entschärft). Alles andere: `unsupported`. Zugangsdaten setzen und Fahren gehen nie über die Konsole |
 | `setNetMode` | `mode`: `auto`/`lte`/`wifi` | `wifi` nur mit gespeichertem, verbundenem WLAN | Verbindungsart (Abschnitt 10) |
 | `setWifi` | `ssid`, `password` | – | WLAN ausprobieren und speichern |
 | `forgetWifi` | – | – | WLAN löschen, bei `wifi` zurück auf `auto` |
@@ -320,6 +323,7 @@ Das Dashboard zeigt sie bei jedem «Scharf schalten» (Live und Tuning). Sie ist
 
 ## 10. Verbindung: WLAN und LTE
 
+- **LTE (Stand 01.12.2026, gebaut, nicht am Boot geprüft, nur mit Arduino-Core 3.x):** Das Modem wird über **PPP** zum Netzwerkanschluss des ESP32, der MQTT-Weg ist derselbe wie über WLAN. LTE läuft **nur auf den Befehl `setNetMode lte`** und **nur bis zum Neustart** (danach wieder WLAN und USB-Konsole). `auto` heisst WLAN (kein automatischer LTE-Rückfall, LTE kostet Geld). Während LTE ist die USB-Konsole aus (UART0 gehört dem Modem), die Konsole im Dashboard bleibt. Drei Fehlversuche (je eine Minute Pause) führen zurück auf WLAN. Ohne APN antwortet das Boot `invalid_arg`, mit Core 2.x `unsupported`.
 - Das Boot kann über **LTE** (Modem A7670E, UART) oder **WLAN** (ESP32, nur 2,4 GHz) mit dem Broker sprechen. `setNetMode`: `auto` (WLAN, wenn gespeichert und erreichbar, sonst LTE), `lte`, `wifi` (ohne Rückfall).
 - `setWifi` speichert den Zugang erst nach einem **erfolgreichen** Verbindungsversuch (ca. 20 s). Schlägt er fehl, bleibt die bisherige Verbindung, und das Boot meldet `wifi_result` mit `ok: false`.
 - Beim Wechsel baut das Boot die MQTT-Verbindung neu auf (kurze Lücke), meldet `net_switch` und setzt `link`.

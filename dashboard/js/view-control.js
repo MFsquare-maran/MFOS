@@ -55,7 +55,22 @@
       });
       if (!ok) return;
     }
+    if (b.dataset.nm === 'lte' && M.source === 'real') {
+      const ok = await M.confirm({
+        title: 'Auf LTE umschalten?',
+        text: 'Das Boot nutzt die SIM-Karte und verbraucht Datenvolumen. Die Verbindung bricht kurz ab, das Modem braucht bis zu 2 Minuten. Die USB-Konsole am Boot ist dann aus (die Konsole im Dashboard bleibt). Nach einem Neustart ist das Boot wieder auf WLAN.',
+        check: 'Ich weiss, dass LTE Daten kostet.', confirmLabel: 'LTE einschalten', danger: false
+      });
+      if (!ok) return;
+    }
     M.actions.setNetMode(b.dataset.nm);
+  });
+  $('#lSave').addEventListener('click', () => {
+    const apn = $('#lAp').value.trim(), pin = $('#lPin').value.trim();
+    if (!apn) { $('#lAp').focus(); return M.toast('Bitte die APN eingeben', 'warn'); }
+    if (pin && !/^\d{4,8}$/.test(pin)) { $('#lPin').focus(); return M.toast('PIN: 4 bis 8 Ziffern', 'warn'); }
+    M.actions.setLte(apn, pin);
+    $('#lPin').value = '';                         // die PIN bleibt nirgends im Dashboard stehen
   });
   $('#wShow').addEventListener('click', () => {
     const p = $('#wPass'), show = p.type === 'password';

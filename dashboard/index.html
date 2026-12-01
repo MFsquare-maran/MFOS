@@ -6,7 +6,7 @@
 <title>MFOS Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="css/style.css?v=110">
+<link rel="stylesheet" href="css/style.css?v=113">
 </head>
 <body>
 <div class="app">
@@ -474,7 +474,7 @@
               <div>
                 <div class="lc-label">Verbindungsart</div>
                 <div class="chips" id="netMode">
-                  <button class="chip" data-nm="auto" title="WLAN, wenn gespeichert und erreichbar, sonst LTE">Auto (WLAN bevorzugt)</button>
+                  <button class="chip" data-nm="auto" title="WLAN. LTE kostet Geld und läuft nur auf ausdrücklichen Befehl («Nur LTE»), nie automatisch">Auto (WLAN bevorzugt)</button>
                   <button class="chip" data-nm="lte">Nur LTE</button>
                   <button class="chip" data-nm="wifi">Nur WLAN</button>
                 </div>
@@ -493,6 +493,13 @@
                   <button class="btn ghost" id="wForget">WLAN vergessen</button>
                 </div>
                 <p class="muted small" id="wMsg"></p>
+                <div class="lc-label" style="margin-top:14px">LTE-Zugang der SIM-Karte (wird an das Boot gesendet)</div>
+                <div class="form net-form">
+                  <div class="field"><label for="lAp">APN</label><div class="inwrap"><input type="text" id="lAp" maxlength="64" autocomplete="off" spellcheck="false" placeholder="zum Beispiel gprs.swisscom.ch"></div></div>
+                  <div class="field"><label for="lPin">PIN (leer = keine)</label><div class="inwrap"><input type="password" id="lPin" maxlength="8" autocomplete="new-password" placeholder="4 bis 8 Ziffern"></div></div>
+                </div>
+                <div class="btn-row"><button class="btn" id="lSave">LTE-Zugang speichern</button></div>
+                <p class="muted small">LTE läuft nur auf deinen Befehl («Nur LTE») und nur bis zum Neustart des Boots. Es kostet Datenvolumen. Während LTE aktiv ist, ist die USB-Konsole am Boot aus (die Konsole hier bleibt).</p>
               </div>
             </div>
           </div>
@@ -671,6 +678,19 @@
             <h3>Sensoren &amp; Geräte</h3>
             <table class="tbl" id="stSensors"></table>
           </div>
+          <div class="card wide" id="conCard">
+            <div class="card-head"><h3>Konsole des Boots</h3><span class="tag" id="conTag">–</span></div>
+            <pre class="con-out mono" id="conOut" aria-live="polite"></pre>
+            <div class="con-row">
+              <input type="text" id="conIn" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Befehl, zum Beispiel status oder sensors (help zeigt alle)">
+              <button class="btn primary" id="conSend">Senden</button>
+            </div>
+            <div class="chips" id="conQuick">
+              <button class="chip" data-c="help">help</button><button class="chip" data-c="status">status</button><button class="chip" data-c="sensors">sensors</button>
+              <button class="chip" data-c="watch 10">watch 10</button><button class="chip" data-c="params">params</button><button class="chip" data-c="net">net</button><button class="chip" data-c="lte">lte</button>
+            </div>
+            <p class="muted small">Wie die USB-Konsole am Boot, auch bei LTE. Aus Sicherheitsgründen gehen hier nur Anzeigen und harmlose Einstellungen. WLAN-/MQTT-Zugang, Scharfschalten und Fahren nicht (dafür gibt es die Seiten und Knöpfe).</p>
+          </div>
           <div class="card">
             <h3>Demo-Auslöser <small class="muted">(nur Mockup)</small></h3>
             <p class="muted small">Löst Alarme aus, um die Anzeige zu testen.</p>
@@ -693,30 +713,30 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
-<script src="js/tune-defs.js?v=110"></script>
-<script src="js/state.js?v=110"></script>
-<script src="js/fence.js?v=110"></script>
-<script src="js/ui.js?v=110"></script>
-<script src="js/courses.js?v=110"></script>
-<script src="js/recorder.js?v=110"></script>
-<script src="js/map.js?v=110"></script>
-<script src="js/view-live.js?v=110"></script>
-<script src="js/view-details.js?v=110"></script>
-<script src="js/view-boat.js?v=110"></script>
-<script src="js/plan.js?v=110"></script>
-<script src="js/view-mission.js?v=110"></script>
-<script src="js/view-plan.js?v=110"></script>
-<script src="js/view-fence.js?v=110"></script>
-<script src="js/tune-sim.js?v=110"></script>
-<script src="js/view-tuning.js?v=110"></script>
-<script src="js/view-tests.js?v=110"></script>
-<script src="js/view-courses.js?v=110"></script>
-<script src="js/view-energy.js?v=110"></script>
-<script src="js/view-control.js?v=110"></script>
-<script src="js/view-replay.js?v=110"></script>
-<script src="js/view-status.js?v=110"></script>
+<script src="js/tune-defs.js?v=113"></script>
+<script src="js/state.js?v=113"></script>
+<script src="js/fence.js?v=113"></script>
+<script src="js/ui.js?v=113"></script>
+<script src="js/courses.js?v=113"></script>
+<script src="js/recorder.js?v=113"></script>
+<script src="js/map.js?v=113"></script>
+<script src="js/view-live.js?v=113"></script>
+<script src="js/view-details.js?v=113"></script>
+<script src="js/view-boat.js?v=113"></script>
+<script src="js/plan.js?v=113"></script>
+<script src="js/view-mission.js?v=113"></script>
+<script src="js/view-plan.js?v=113"></script>
+<script src="js/view-fence.js?v=113"></script>
+<script src="js/tune-sim.js?v=113"></script>
+<script src="js/view-tuning.js?v=113"></script>
+<script src="js/view-tests.js?v=113"></script>
+<script src="js/view-courses.js?v=113"></script>
+<script src="js/view-energy.js?v=113"></script>
+<script src="js/view-control.js?v=113"></script>
+<script src="js/view-replay.js?v=113"></script>
+<script src="js/view-status.js?v=113"></script>
 <script src="vendor/mqtt/mqtt.min.js"></script>
-<script src="js/live.js?v=110"></script>
-<script src="js/app.js?v=110"></script>
+<script src="js/live.js?v=113"></script>
+<script src="js/app.js?v=113"></script>
 </body>
 </html>

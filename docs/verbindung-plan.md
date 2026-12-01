@@ -29,6 +29,15 @@ Ziel des Besitzers: erst alles fertig einbauen, **die Regler-Tests auf dem Wasse
 
 Firmware (`lib/Nav`, `lib/Vehicle`, `src/MAIN/main.cpp`) und Dashboard (`js/live.js`) können jetzt: Fahrgebiet setzen/lesen, Home, Kurse (Stücke zu 50 Punkten, auf der SD-Karte), Start, Return Home, Manuell Soft, Wegpunkt springen, Licht, Pumpe (auto/ein/aus, Drehzahl 70 bis 100 %), Verbrauchszähler (mAh/Wh, alle 5 Minuten gesichert). Geprüft: PC-Tests der Logik, Dashboard mit Attrappe. **Offen/Annahmen:** siehe `docs/firmware-aufgaben.md` (Navigation). Reihenfolge der Tests am Boot: Fahrgebiet senden und nach Neustart zurücklesen, Kurs senden, Home setzen, Licht und Pumpe, `arm` (muss mit Fahrgebiet klappen), Start im Trockenen (Motor ohne Last: Sollwerte in der Konsole beobachten), erst dann Wasser.
 
+## Stand 01.12.2026: LTE (PPP) und Konsole im Dashboard (gebaut, nicht am Boot geprüft)
+
+- **Entschieden:** LTE über **PPP** mit **Arduino-Core 3.x** (neue PlatformIO-Umgebung `MFOS_Main_core3`, die Umgebung `MFOS_Main` mit Core 2.x bleibt). **Die Firmware wurde auf Core 3.x noch nie gebaut.** Ablauf: zuerst `MFOS_Main_core3` bauen und die Grundfunktionen prüfen (Start, Servo, Motor ohne Last, WLAN, MQTT), erst dann LTE.
+- **Gebaut:** `firmware/firmware/lib/Lte/LteLink` (Modem einschalten, PPP in eigenem Task, UART0 fürs Modem), Umschalten per `setNetMode lte`, `setLte` (APN, PIN), LTE-Datenzähler (Schätzung, 25 % Zuschlag, auf der SD-Karte), Telemetrie `link`, `lte_dbm`, `lte_operator`, `data_lte_mb_*`, Ereignis `net_switch`. Konsole am Boot: `lte`, `lte apn`, `lte pin`, `lte on`, `lte off`.
+- **Konsole im Dashboard** (Status → «Konsole des Boots»): das Boot schneidet die Ausgabe auf Anforderung mit und sendet sie auf `mfos/<id>/console`. Funktioniert über WLAN und LTE. Nur Anzeigen und harmlose Einstellungen, nie Zugangsdaten oder Fahrbefehle. **Server:** Der Broker braucht dafür die neuen Rechte (Boot schreibt `console`, Dashboard liest es): **Stack neu bauen und `mfos-mosquitto` neu starten.**
+- **USB-Flashen geht weiter**: Der Bootloader des ESP32 nutzt feste Pins, die Umlegung von UART0 gilt nur zur Laufzeit.
+- **Hardware-Risiken (aus den LilyGO-Unterlagen, am Boot NICHT geprüft):** Auf dem LilyGO-Board teilen sich **GPIO5** (bei uns PCA_OE, am Modem RESET), **GPIO25** (bei uns ESC-PWM, am Modem DTR) und **GPIO33** (bei uns SCL von I2C Bus 2, am Modem RING) ihre Leitung mit dem Modem. Das Modem bleibt nur in Betrieb, solange GPIO5 LOW ist (Ausgaben frei). Der Ruhemodus des Modems ist standardmässig aus. Pulst die RING-Leitung bei Meldungen, kann Bus 2 (Lichter, Pumpe, Strommessung) gestört werden. Beim ersten LTE-Test darauf achten: Fehler am I2C-Bus, flackernde Lichter, Modem-Neustarts.
+- **Was ich von dir für den Test brauche:** APN deiner SIM-Karte und ob sie eine PIN hat.
+
 ## Noch zu bauen, in dieser Reihenfolge
 
 1. **Firmware: WLAN** (Station) aus `[wifi]` der INI, Standard `net.mode = wifi`. Kein LTE-Code, solange nicht befohlen.

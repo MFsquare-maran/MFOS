@@ -83,6 +83,7 @@ void MqttLink::stop() {
 
 bool MqttLink::publish(const std::string& topic, const std::string& payload, int qos, bool retain) {
     if (!client_ || !connected_) return false;
+    txBytes_ += (uint32_t)(topic.size() + payload.size() + 8);
     // enqueue statt publish: blockiert den Aufrufer nie lange
     return esp_mqtt_client_enqueue((esp_mqtt_client_handle_t)client_, topic.c_str(), payload.data(), (int)payload.size(), qos, retain ? 1 : 0, true) >= 0;
 }
@@ -123,6 +124,7 @@ void MqttLink::onData(const char* topic, int topicLen, const char* data, int dat
         asmData_.clear();
         asmDrop_ = ((size_t)total > MAX_MSG);
     }
+    rxBytes_ += (uint32_t)dataLen + (offset == 0 ? (uint32_t)topicLen + 8 : 0);
     if (asmDrop_) return;
     asmData_.append(data, (size_t)dataLen);
     if ((int)asmData_.size() < total) return;                           // noch nicht komplett

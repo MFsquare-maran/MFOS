@@ -17,6 +17,31 @@
     ['WLAN ESP32', 'intern', () => s.net.wifi.saved ? `${s.net.wifi.ssid} · ${s.net.wifi.rssi.toFixed(0)} dBm` : 'nicht eingerichtet']
   ];
 
+  /* ---- Konsole des Boots (nur Echtbetrieb): Zeilen kommen ueber MQTT (Thema console) ---- */
+  const conLines = [], CON_MAX = 300;
+  let conOnAt = 0;
+  function conPaint() { const o = $('#conOut'); if (!o) return; const stick = o.scrollTop + o.clientHeight >= o.scrollHeight - 24; o.textContent = conLines.join('\n'); if (stick) o.scrollTop = o.scrollHeight; }
+  function conAdd(t) { conLines.push(t); if (conLines.length > CON_MAX) conLines.shift(); conPaint(); }
+  M.on('console', conAdd);
+  function conSend(line) {
+    if (M.source !== 'real' || !M.live || M.live.state !== 'connected') return M.toast('Die Konsole braucht «Echte Daten» und eine Verbindung', 'warn');
+    line = (line || '').trim(); if (!line) return;
+    conAdd('> ' + line);
+    M.live.console(line).then(r => { if (!r.ok) conAdd('# ' + ((r.msg || r.error) || 'Fehler')); });
+  }
+  $('#conSend').addEventListener('click', () => { const i = $('#conIn'); conSend(i.value); i.value = ''; });
+  $('#conIn').addEventListener('keydown', e => { if (e.key === 'Enter') { conSend(e.target.value); e.target.value = ''; } });
+  $('#conQuick').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) conSend(b.dataset.c); });
+  function conTick() {
+    const real = M.source === 'real', on = real && M.live && M.live.state === 'connected';
+    $('#conCard').classList.toggle('dim', !real);
+    $('#conTag').textContent = !real ? 'nur Echtbetrieb' : on ? 'verbunden' : 'nicht verbunden';
+    $('#conTag').className = 'tag ' + (on ? 'ok' : 'warn');
+    // Das Boot schneidet die Ausgabe nur auf Anforderung mit: alle 4 Minuten erneuern, solange die Seite offen ist
+    if (on && M.currentView === 'status' && Date.now() - conOnAt > 240000) { conOnAt = Date.now(); M.live.console(''); }
+  }
+  M.on('tick', conTick); M.on('view', id => { if (id === 'status') { conOnAt = 0; conTick(); } });
+
   function render() {
     const ago = Math.round((s.now - s.lastSeen) / 1000);
     const up = Math.round((Date.now() - s.bootAt) / 1000) + 240;
@@ -27,8 +52,8 @@
       row('Aktive Verbindung', s.net.active === 'wifi' ? `WLAN «${s.net.wifi.ssid}»` : s.net.active === 'lte' ? 'LTE' : 'keine', s.net.active === 'none' ? 'crit-txt' : '') +
       row('Verbindungsart', { auto: 'Auto (WLAN bevorzugt)', lte: 'Nur LTE', wifi: 'Nur WLAN' }[s.net.mode]) +
       row('WLAN', s.net.wifi.saved ? `${s.net.wifi.ssid} · ${s.net.wifi.ip} · ${s.net.wifi.rssi.toFixed(0)} dBm` : 'nicht eingerichtet') +
-      row('LTE', M.source === 'real' ? 'nicht eingebaut' : `${s.lte.operator} · ${s.lte.tech} · ${s.lte.dbm.toFixed(0)} dBm (${M.lteBars(s.lte.dbm)}/4)`) +
-      row('LTE-Daten', M.source === 'real' ? '–' : `${s.data.sinceReset.toFixed(0)} von ${s.params.dataLimit} MB (Schätzung)`) +
+      row('LTE', M.source === 'real' ? (s.net.active === 'lte' ? `${s.lte.operator} · ${s.lte.tech} · ${s.lte.dbm.toFixed(0)} dBm` : 'aus (LTE nur auf Befehl)') : `${s.lte.operator} · ${s.lte.tech} · ${s.lte.dbm.toFixed(0)} dBm (${M.lteBars(s.lte.dbm)}/4)`) +
+      row('LTE-Daten', M.source === 'real' ? (M.isUnknown('data') ? '–' : `${s.data.sinceReset.toFixed(1)} MB seit Reset, ${s.data.total.toFixed(1)} MB gesamt (Schätzung)`) : `${s.data.sinceReset.toFixed(0)} von ${s.params.dataLimit} MB (Schätzung)`) +
       row('Latenz', s.online ? `${s.latency} ms` : '–') +
       row('Betriebszeit', M.fmtDur(up)) +
       row('Firmware', (M.source === 'real' && M.live && M.live.fw) ? 'MFOS FW ' + M.live.fw : 'MFOS FW 1.0.0') +

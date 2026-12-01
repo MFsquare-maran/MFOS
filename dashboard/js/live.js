@@ -15,10 +15,10 @@
 
   const L = (M.live = { state: 'off', error: '', boatOnline: null, lastTel: 0, rtt: 0, client: null, cfg: {}, sd: null, fw: '' });
   const pending = new Map();
-  L.seen = { cmd: false, mah: false };      // welche Werte das Boot wirklich schickt
+  L.seen = { cmd: false, mah: false, data: false };      // welche Werte das Boot wirklich schickt
 
   /* Was das Boot (noch) nicht meldet, zeigt das Dashboard im Echtbetrieb als «–», damit keine Simulationswerte wie echt aussehen */
-  M.isUnknown = id => M.source === 'real' && ({ light: true, data: true, rud: !L.seen.cmd, prop: !L.seen.cmd, rem: !L.seen.mah, used: !L.seen.mah }[id] || false);
+  M.isUnknown = id => M.source === 'real' && ({ light: false, data: !L.seen.data, rud: !L.seen.cmd, prop: !L.seen.cmd, rem: !L.seen.mah, used: !L.seen.mah }[id] || false);
 
   let simBackup = null;
   function enterReal() {
@@ -82,7 +82,7 @@
       // Herzschlag: das Boot braucht ein Lebenszeichen innerhalb von linkTimeout, sonst greift dort der Verbindungs-Failsafe (Stopp).
       // Browser bremsen Zeitgeber in verdeckten Tabs: waehrend einer Fahrt das Dashboard sichtbar lassen oder linkTimeout hoch setzen.
       clearInterval(L.hb); L.hb = setInterval(() => { if (L.state === 'connected') L.cmd('ping', {}, 4000); }, 2000);
-      [['telemetry', 0], ['status', 1], ['event', 1], ['ack', 1], ['tune', 1]].forEach(([leaf, qos]) => c.subscribe(topic(leaf), { qos }));
+      [['telemetry', 0], ['status', 1], ['event', 1], ['ack', 1], ['tune', 1], ['console', 0]].forEach(([leaf, qos]) => c.subscribe(topic(leaf), { qos }));
       M.log('Dashboard mit dem Server verbunden', 'ok');
       setTimeout(L.fetchParams, 800);
     });
@@ -106,6 +106,7 @@
   let lastPow = 0;
   function onMessage(leaf, d) {
     if (leaf === 'telemetry') return onTel(d);
+    if (leaf === 'console') { if (typeof d.l === 'string') M.emit('console', d.l); return; }
     if (leaf === 'status') {
       const was = L.boatOnline; L.boatOnline = d.online !== false;
       if (was !== L.boatOnline) { M.log(L.boatOnline ? 'Boot ist online' : 'Boot ist offline', L.boatOnline ? 'ok' : 'crit'); M.emit('tick'); }
@@ -176,6 +177,10 @@
     if (typeof d.sd === 'boolean') L.sd = d.sd;
     if (typeof d.fw === 'string') L.fw = d.fw;
     if (d.link === 'wifi' || d.link === 'lte') s.net.active = d.link;
+    if (num(d, 'lte_dbm')) s.lte.dbm = d.lte_dbm;
+    if (typeof d.lte_operator === 'string') s.lte.operator = d.lte_operator;
+    if (typeof d.lte_tech === 'string') s.lte.tech = d.lte_tech;
+    if (num(d, 'data_lte_mb_reset') || num(d, 'data_lte_mb_total')) { L.seen.data = true; if (num(d, 'data_lte_mb_reset')) s.data.sinceReset = d.data_lte_mb_reset; if (num(d, 'data_lte_mb_total')) s.data.total = d.data_lte_mb_total; }
     if (typeof d.wifi_ssid === 'string') Object.assign(s.net.wifi, { ssid: d.wifi_ssid, saved: !!d.wifi_ssid, state: d.wifi_ssid ? 'ok' : 'none', rssi: num(d, 'wifi_rssi') ? d.wifi_rssi : s.net.wifi.rssi, ip: d.wifi_ip || s.net.wifi.ip });
     if (L.boatOnline === null) L.boatOnline = true;
     liveTick();
@@ -293,7 +298,7 @@
       });
     },
     setNetMode(mode) {
-      return L.cmd('setNetMode', { mode }).then(r => { if (r.ok) { s.net.mode = mode; M.emit('net'); } return report('Verbindungsart', r); });
+      return L.cmd('setNetMode', { mode }, 8000).then(r => { if (r.ok) { s.net.mode = mode; M.emit('net'); if (mode === 'lte') M.toast('LTE startet, das Modem braucht bis zu 2 Minuten. Das Dashboard verliert kurz die Verbindung.', 'warn'); } return report('Verbindungsart', r); });
     },
     setWifi(ssid, pass) {
       if (!ssid) return M.toast('Bitte den WLAN-Namen eingeben', 'warn');
@@ -352,6 +357,13 @@
       });
     }
   };
+  // LTE-Zugang (APN und PIN der SIM-Karte) ans Boot. Die PIN geht nur dorthin und wird nie angezeigt.
+  M.actions.setLte = function (apn, pin) {
+    if (M.source !== 'real') return M.toast('Nur im Echtbetrieb', 'warn');
+    return L.cmd('setLte', { apn, pin: pin || '' }).then(r => report('LTE-Zugang speichern', r));
+  };
+  // Konsole des Boots: eine Zeile ausfuehren (das Boot erlaubt nur Anzeigen und harmlose Einstellungen) oder die Ausgabe mitschneiden
+  L.console = (line) => L.cmd('console', line ? { line } : { on: 300 }, 5000);
   const QUIET = ['testEnd', 'tuneLeave', 'tuneEnter'];     // werden beim Seitenwechsel automatisch gerufen: im Echtbetrieb nichts tun, keine Meldung
   const KEEP = ['setSource', 'simSetPos'];
   Object.keys(M.actions).forEach(k => {

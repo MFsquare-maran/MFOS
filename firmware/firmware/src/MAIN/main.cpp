@@ -24,7 +24,57 @@
 #include "MqttLink.h"
 #include "SpeedFilter.h"
 #include "Navigator.h"
-#include <time.h>           // Sicherheitsschicht (scharf, NOT-AUS, Modus, Funk, Verbindung)
+#include "LteLink.h"
+#include <time.h>
+// ===================================================================
+//  KONSOLE: Ausgabe geht an USB UND (auf Wunsch des Dashboards) per MQTT an die Konsole im Dashboard
+// ===================================================================
+//  Ab hier steht `Serial` fuer diese Klasse: alles, was main.cpp ausgibt, geht an den USB-Anschluss und, solange das Dashboard die Konsole
+//  geoeffnet hat (consoleRemoteUntil), zeilenweise in eine kleine Warteschlange, die mqttUpdate() auf mfos/<id>/console sendet.
+//  Wichtig fuer LTE: dann ist der USB-Anschluss fuers Modem umgelegt, die Konsole im Dashboard bleibt.
+static volatile uint32_t consoleRemoteUntil = 0;
+class ConsoleTee : public Print {
+ public:
+  void begin(unsigned long baud) { ::Serial.begin(baud); }
+  void end() { ::Serial.end(); }
+  int available() { return ::Serial.available(); }
+  int read() { return ::Serial.read(); }
+  void flush() { ::Serial.flush(); }
+  using Print::write;
+  size_t write(uint8_t c) override { ::Serial.write(c); capture(c); return 1; }
+  size_t write(const uint8_t* b, size_t n) override { ::Serial.write(b, n); for (size_t i = 0; i < n; i++) capture(b[i]); return n; }
+  // naechste mitgeschnittene Zeile holen (false = keine)
+  bool pop(char* out, size_t cap) {
+    bool got = false;
+    portENTER_CRITICAL(&mux_);
+    if (qt_ != qh_) { strncpy(out, q_[qt_], cap - 1); out[cap - 1] = 0; qt_ = (qt_ + 1) % QN; got = true; }
+    portEXIT_CRITICAL(&mux_);
+    return got;
+  }
+ private:
+  static const int QN = 40, LW = 160;
+  char q_[QN][LW];
+  char cur_[LW];
+  int curN_ = 0, qh_ = 0, qt_ = 0;
+  portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
+  void capture(uint8_t c) {
+    uint32_t u = consoleRemoteUntil;
+    if (u == 0 || (int32_t)(u - millis()) <= 0) return;           // das Dashboard hat die Konsole nicht offen
+    if (c == '\r') return;
+    portENTER_CRITICAL(&mux_);
+    if (c == '\n') {
+      cur_[curN_] = 0;
+      if (curN_ > 0) { strncpy(q_[qh_], cur_, LW - 1); q_[qh_][LW - 1] = 0; qh_ = (qh_ + 1) % QN; if (qh_ == qt_) qt_ = (qt_ + 1) % QN; }   // voll: aelteste Zeile verwerfen
+      curN_ = 0;
+    } else if (curN_ < LW - 1) {
+      cur_[curN_++] = (char)c;
+    }
+    portEXIT_CRITICAL(&mux_);
+  }
+};
+static ConsoleTee Console;
+#define Serial Console
+           // Sicherheitsschicht (scharf, NOT-AUS, Modus, Funk, Verbindung)
 
 #define TIC1_MS 10      // Update-Periode der Lichter [ms]
 #define TIC2_MS 10     // Update-Periode der Regelung [ms]
@@ -178,6 +228,14 @@ static volatile uint8_t  lightModeView = 0, pumpModeView = 0;   // Pumpe: 0 auto
 static int               lightPrevMode = 0;
 static bool              lightSaved = false;
 static float             mahTotal = 0, whTotal = 0;        // Verbrauch (aus INA226 aufsummiert), auf der SD-Karte gesichert
+// ---- LTE (nur Arduino-Core 3.x, siehe lib/Lte): nur auf Befehl des Dashboards, nie dauerhaft ----
+static LteLink           lte;
+static bool              lteSession = false;              // LTE ist gewuenscht (gilt nur bis zum Neustart, danach wieder WLAN und USB-Konsole)
+static uint8_t           lteFailCount = 0;
+static uint32_t          lteRetryMs = 0;
+static float             lteMbReset = 0, lteMbTotal = 0;  // LTE-Datenzaehler in MB (Schaetzung aus den MQTT-Nutzdaten plus Zuschlag)
+static void lteSerialEnd() { Serial.end(); }              // UART0 gehoert waehrend LTE dem Modem
+static void lteSerialBegin() { Serial.begin(115200); }
 static volatile uint32_t lastDashMs = 0;                   // letzter Befehl oder Herzschlag vom Dashboard
 static volatile bool     dashEver = false;
 
@@ -387,6 +445,7 @@ void setup() {
   pinMode(SERVO_PIN, OUTPUT);   digitalWrite(SERVO_PIN, LOW);
 
   Serial.begin(115200);
+  lte.setSerialHooks(lteSerialEnd, lteSerialBegin);
   delay(300);
   Serial.println("\n\n======================================");
   Serial.println(" MFOS FW. 1.0.0");
@@ -517,7 +576,37 @@ static void timeText(char* out, size_t n) {
   strftime(out, n, "%Y-%m-%d %H:%M:%S UTC", &tmv);
 }
 static void netReconnect() { wifiForceRetry = true; wifiBackoffMs = 0; }
+// LTE: Modem und PPP laufen im eigenen Task (lib/Lte). Hier nur anstossen, melden und bei Fehlern begrenzt neu versuchen.
+static void netUpdateLte() {
+  if (!LteLink::supported()) { lteSession = false; Serial.print("# LTE: braucht die Firmware mit Arduino-Core 3.x (Umgebung MFOS_Main_core3)\r\n"); return; }
+  if (wifiStarted) { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); wifiStarted = false; wifiWasUp = false; Serial.print("# WLAN aus (LTE aktiv)\r\n"); }
+  static LteLink::State last = LteLink::State::OFF;
+  LteLink::State st = lte.state();
+  if (st != last) {
+    last = st;
+    if (st == LteLink::State::CONNECTED) {
+      Serial.printf("# LTE verbunden: %s, IP %s, Signal %d dBm\r\n", lte.op().c_str(), lte.ip().c_str(), lte.rssiDbm());
+      lteFailCount = 0;
+      if (!ntpStarted) { configTime(0, 0, "pool.ntp.org", "time.cloudflare.com"); ntpStarted = true; }
+    } else if (st == LteLink::State::FAILED) {
+      Serial.printf("# LTE Fehler: %s\r\n", lte.error());
+      lteFailCount++; lteRetryMs = millis();
+    }
+  }
+  if (lte.busy() || st == LteLink::State::CONNECTED) return;
+  if (st == LteLink::State::FAILED) {
+    if (lteFailCount >= 3) { lteSession = false; Serial.print("# LTE: 3 Versuche fehlgeschlagen, zurueck auf WLAN\r\n"); return; }
+    if (millis() - lteRetryMs < 60000) return;                      // eine Minute Pause zwischen den Versuchen
+  }
+  std::string apn = settingsIni.get("lte.apn");
+  if (apn.empty()) { lteSession = false; Serial.print("# LTE: APN fehlt (lte apn <apn>)\r\n"); return; }
+  lte.configure(apn, settingsIni.get("lte.pin"));
+  Serial.print("# LTE: starte das Modem. Die USB-Konsole ist ab jetzt aus, bis LTE endet (Konsole im Dashboard bleibt).\r\n");
+  lte.start(12, LTE_PWRKEY_PIN, LTE_TX_PIN, LTE_RX_PIN);
+}
+
 static void netUpdate() {
+  if (lteSession) { netUpdateLte(); return; }                   // LTE gewuenscht: WLAN bleibt aus
   std::string mode = settingsIni.get("net.mode", "wifi");
   std::string ssid = settingsIni.get("wifi.ssid");
   if (mode == "lte" || ssid.empty()) {                   // kein WLAN gewuenscht oder nichts eingetragen
@@ -664,6 +753,8 @@ static void saveHomeIni() {
 static void saveCounters() {
   settingsIni.setNum("counters.mah", mahTotal);
   settingsIni.setNum("counters.wh", whTotal);
+  settingsIni.setNum("lte.mb_total", lteMbTotal);
+  settingsIni.setNum("lte.mb_reset", lteMbReset);
   saveSettings();
 }
 
@@ -683,6 +774,8 @@ static void loadNavState() {
     if (std::fabs(h.lat) <= 90 && std::fabs(h.lon) <= 180 && (h.lat != 0 || h.lon != 0)) { navi.setHome(h); VEHICLE_LOCK(); vehicleCore.setHomeSet(true); VEHICLE_UNLOCK(); }
   }
   mahTotal = (float)settingsIni.getNum("counters.mah", 0);
+  lteMbTotal = (float)settingsIni.getNum("lte.mb_total", 0);
+  lteMbReset = (float)settingsIni.getNum("lte.mb_reset", 0);
   whTotal = (float)settingsIni.getNum("counters.wh", 0);
   std::string text;
   if (sdStore.readText("/fence.txt", text, 16384)) {
@@ -797,20 +890,48 @@ static void sendTelemetry(bool slow) {
   d["bat_mah"] = mahTotal;
   d["bat_wh"] = whTotal;
   d["pump_on"] = pumpTargetPct > 0.0f;
-  d["link"] = "wifi";
+  d["link"] = lte.connected() ? "lte" : "wifi";
   if (slow) {
     d["pressure"] = bmpHpa;
     d["sats"] = gps.getSats();
     d["hdop"] = gps.getHdop();
-    d["wifi_ssid"] = settingsIni.get("wifi.ssid");
-    d["wifi_rssi"] = (int)WiFi.RSSI();
-    d["wifi_ip"] = WiFi.localIP().toString();
+    if (lte.connected()) {
+      d["lte_dbm"] = lte.rssiDbm();
+      d["lte_operator"] = lte.op();
+      d["lte_tech"] = "LTE";
+    } else {
+      d["wifi_ssid"] = settingsIni.get("wifi.ssid");
+      d["wifi_rssi"] = (int)WiFi.RSSI();
+      d["wifi_ip"] = WiFi.localIP().toString();
+    }
+    d["data_lte_mb_reset"] = lteMbReset;
+    d["data_lte_mb_total"] = lteMbTotal;
     d["uptime_s"] = (uint32_t)(millis() / 1000);
     d["fw"] = "1.0.0";
     if (navi.hasHome()) { d["home_lat"] = navi.home().lat; d["home_lon"] = navi.home().lon; }
     d["sd"] = sdStore.ready();
   }
   sendJson("telemetry", d, 0);
+}
+
+static void handleConsoleLine(String s);                  // weiter unten (Konsole am Boot)
+
+// Welche Konsolenzeilen das Dashboard schicken darf: nur Anzeigen und harmlose Einstellungen. Nichts, was Zugangsdaten setzt
+// (wifi/mqtt mit Argumenten) oder das Boot fahren laesst (arm, manual, release: dafuer gibt es die Befehle mit Verfall).
+static bool remoteLineAllowed(std::string l) {
+  while (!l.empty() && isspace((unsigned char)l.front())) l.erase(0, 1);
+  while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+  if (l.empty() || l.size() > 100) return false;
+  for (char c : l) if ((unsigned char)c < 32) return false;
+  size_t sp = l.find(' ');
+  std::string w = l.substr(0, sp), rest = (sp == std::string::npos) ? "" : l.substr(sp + 1);
+  for (auto& c : w) c = (char)tolower((unsigned char)c);
+  static const char* PLAIN[] = {"help", "?", "status", "sensors", "watch", "rc", "quiet", "params", "set", "save", "stop", "estop", "disarm"};
+  for (const char* p : PLAIN) if (w == p) return true;
+  if (w == "net") return rest.empty() || rest == "auto" || rest == "wifi";
+  if (w == "wifi" || w == "mqtt" || w == "lte") return rest.empty();             // nur Anzeige, nie Zugangsdaten setzen
+  if (w == "reset") return armedView == 0;
+  return false;
 }
 
 static void runNetCommand(const MqttMessage& m) {
@@ -889,8 +1010,15 @@ static void runNetCommand(const MqttMessage& m) {
 
   if (!strcmp(cmd, "setNetMode")) {
     const char* mode = args["mode"] | "";
-    if (!strcmp(mode, "lte")) { sendAck(id, false, "unsupported", "LTE ist noch nicht eingebaut"); return; }
+    if (!strcmp(mode, "lte")) {                                  // LTE kostet Geld: nur auf ausdruecklichen Befehl, nie gespeichert (nach dem Neustart wieder WLAN)
+      if (!LteLink::supported()) { sendAck(id, false, "unsupported", "LTE braucht die Firmware mit Arduino-Core 3.x"); return; }
+      if (settingsIni.get("lte.apn").empty()) { sendAck(id, false, "invalid_arg", "APN fehlt (im Dashboard unter Verbindung eintragen)"); return; }
+      lteSession = true; lteFailCount = 0;
+      sendAck(id, true, nullptr, "LTE startet, die Verbindung bricht kurz ab. Das Modem braucht bis zu 2 Minuten.");
+      return;
+    }
     if (strcmp(mode, "auto") != 0 && strcmp(mode, "wifi") != 0) { sendAck(id, false, "invalid_arg"); return; }
+    if (lteSession) { sendAck(id, true, nullptr, "zurueck auf WLAN, die Verbindung bricht kurz ab"); lteSession = false; lte.stop(); }
     settingsIni.set("net.mode", mode);
     bool saved = saveSettings();
     sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert", saved ? 1 : 0);
@@ -918,6 +1046,20 @@ static void runNetCommand(const MqttMessage& m) {
     bool saved = saveSettings();
     netReconnect();
     sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert", saved ? 1 : 0);
+    return;
+  }
+
+  if (!strcmp(cmd, "console")) {                              // Konsole im Dashboard: Zeile ausfuehren und/oder Ausgabe mitschneiden
+    int on = args["on"] | 0;
+    std::string line = (const char*)(args["line"] | "");
+    if (on < 0) on = 0;
+    if (on > 600) on = 600;
+    if (on > 0 || !line.empty()) { uint32_t until = millis() + (uint32_t)(on > 0 ? on : 30) * 1000UL; consoleRemoteUntil = until ? until : 1; }
+    if (!line.empty()) {
+      if (!remoteLineAllowed(line)) { sendAck(id, false, "unsupported", "Dieser Konsolenbefehl geht nur am Boot (USB)"); return; }
+      handleConsoleLine(String(line.c_str()));
+    }
+    sendAck(id, true);
     return;
   }
 
@@ -1113,6 +1255,29 @@ static void runNetCommand(const MqttMessage& m) {
     return;
   }
 
+  if (!strcmp(cmd, "setLte")) {                               // APN und PIN der SIM-Karte (die PIN wird nie angezeigt oder zurueckgesendet)
+    std::string apn = (const char*)(args["apn"] | ""), pin = (const char*)(args["pin"] | "");
+    bool apnOk = !apn.empty() && apn.size() <= 64;
+    for (char c : apn) if (!(isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_' || c == ':')) apnOk = false;
+    bool pinOk = pin.empty() || (pin.size() >= 4 && pin.size() <= 8);
+    for (char c : pin) if (!isdigit((unsigned char)c)) pinOk = false;
+    if (!apnOk || !pinOk) { sendAck(id, false, "invalid_arg", "APN: Buchstaben, Ziffern . - _ :, PIN: 4 bis 8 Ziffern oder leer"); return; }
+    if (lteSession) { sendAck(id, false, "busy", "Erst LTE beenden"); return; }
+    settingsIni.set("lte.apn", apn);
+    settingsIni.set("lte.pin", pin);
+    bool saved = saveSettings();
+    sendAck(id, true, nullptr, saved ? nullptr : "nicht auf SD-Karte gespeichert", saved ? 1 : 0);
+    return;
+  }
+
+  if (!strcmp(cmd, "resetLteData")) {
+    lteMbReset = 0;
+    saveCounters();
+    sendEvent("info", "counter_reset", "LTE-Datenzaehler zurueckgesetzt", "which", false, "lte");
+    sendAck(id, true);
+    return;
+  }
+
   if (!strcmp(cmd, "resetConsumption")) {
     mahTotal = 0; whTotal = 0;
     saveCounters();
@@ -1171,7 +1336,7 @@ static void mqttUpdate() {
 
   std::string host = settingsIni.get("mqtt.host"), user = settingsIni.get("mqtt.user"), pw = settingsIni.get("mqtt.password");
   bool configured = !host.empty() && !user.empty() && pw.size() >= 20 && pw.rfind("CHANGE_ME", 0) != 0 && !boatId().empty();
-  bool wantUp = configured && wifiWasUp && timeValid();
+  bool wantUp = configured && (wifiWasUp || lte.connected()) && timeValid();
   if (!wantUp) {
     mqttUpView = false;
     if (mqtt.started()) { mqtt.stop(); mqttWasUp = false; Serial.print("# MQTT gestoppt (WLAN, Uhrzeit oder Zugang fehlt)\r\n"); }
@@ -1192,6 +1357,7 @@ static void mqttUpdate() {
   mqttUpView = up;
   if (up && !mqttWasUp) {
     Serial.print("# MQTT verbunden\r\n");
+    sendEvent("info", "net_switch", lte.connected() ? "Verbindung: LTE" : "Verbindung: WLAN", "link", false, lte.connected() ? "lte" : "wifi");
     mqttTelemMs = 0;
     mqttSlowMs = 0;
   }
@@ -1204,6 +1370,14 @@ static void mqttUpdate() {
   MqttMessage m;
   while (mqtt.poll(m)) {
     if (m.topic == mqttTopic("cmd")) runNetCommand(m);
+  }
+  {   // mitgeschnittene Konsolenzeilen ans Dashboard (hoechstens 12 je Durchgang, damit die Schleife nicht stockt)
+    char ln[160];
+    for (int i = 0; i < 12 && Console.pop(ln, sizeof ln); i++) {
+      JsonDocument d;
+      d["l"] = ln;
+      sendJson("console", d, 0);
+    }
   }
   while (evTail != evHead) {                                  // Ereignisse der Sicherheitsschicht melden
     NetEvent ev = evQ[evTail];
@@ -1302,8 +1476,46 @@ static void handleMqttLine(const char* p) {
   Serial.printf("# MQTT %s:%d gesetzt: %s\r\n", host, port, saveSettings() ? "auf SD-Karte gespeichert" : "FEHLER beim Speichern (keine Karte?), gilt nur bis zum Neustart");
 }
 
+// LTE-Einstellungen an der Konsole: "lte" zeigt den Stand, "lte apn <apn>", "lte pin <pin>", "lte pin clear", "lte on", "lte off".
+// "lte on" startet LTE (die USB-Konsole ist dann aus!). Die PIN wird nie angezeigt.
+static void handleLteLine(const char* p) {
+  p += 3;
+  while (*p == ' ') p++;
+  if (*p == 0) {
+    Serial.printf("# LTE: %s, Sitzung %s, Zustand %s%s%s\r\n", LteLink::supported() ? "unterstuetzt (Core 3.x)" : "nicht unterstuetzt (Core 2.x)", lteSession ? "an" : "aus", lte.stateText(),
+                  lte.error()[0] ? ", Fehler: " : "", lte.error());
+    Serial.printf("# LTE: APN %s, PIN %s, Betreiber %s, Signal %d dBm, IP %s\r\n", settingsIni.get("lte.apn", "(nicht gesetzt)").c_str(), settingsIni.get("lte.pin").empty() ? "nicht gesetzt" : "gesetzt",
+                  lte.op().empty() ? "-" : lte.op().c_str(), lte.rssiDbm(), lte.ip().empty() ? "-" : lte.ip().c_str());
+    Serial.printf("# LTE: Daten seit Reset %.1f MB, gesamt %.1f MB (Schaetzung)\r\n", lteMbReset, lteMbTotal);
+    return;
+  }
+  if (strncmp(p, "apn ", 4) == 0) {
+    std::string apn = p + 4;
+    bool ok = !apn.empty() && apn.size() <= 64;
+    for (char c : apn) if (!(isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_' || c == ':')) ok = false;
+    if (!ok) { Serial.print("# lte apn ABGELEHNT: Buchstaben, Ziffern . - _ :\r\n"); return; }
+    settingsIni.set("lte.apn", apn);
+    Serial.printf("# LTE-APN %s: %s\r\n", apn.c_str(), saveSettings() ? "auf SD-Karte gespeichert" : "FEHLER beim Speichern");
+    return;
+  }
+  if (strcmp(p, "pin clear") == 0) { settingsIni.set("lte.pin", ""); Serial.printf("# LTE-PIN geloescht: %s\r\n", saveSettings() ? "gespeichert" : "FEHLER"); return; }
+  if (strncmp(p, "pin ", 4) == 0) {
+    std::string pin = p + 4;
+    bool ok = pin.size() >= 4 && pin.size() <= 8;
+    for (char c : pin) if (!isdigit((unsigned char)c)) ok = false;
+    if (!ok) { Serial.print("# lte pin ABGELEHNT: 4 bis 8 Ziffern\r\n"); return; }
+    settingsIni.set("lte.pin", pin);
+    Serial.printf("# LTE-PIN gesetzt: %s\r\n", saveSettings() ? "auf SD-Karte gespeichert" : "FEHLER beim Speichern");
+    return;
+  }
+  if (strcmp(p, "on") == 0) { lteSession = true; lteFailCount = 0; Serial.print("# LTE: wird gestartet (USB-Konsole danach aus)\r\n"); return; }
+  if (strcmp(p, "off") == 0) { lteSession = false; lte.stop(); Serial.print("# LTE: beendet, zurueck auf WLAN\r\n"); return; }
+  Serial.print("# lte: apn <apn> | pin <pin> | pin clear | on | off\r\n");
+}
+
 static void handleConsoleLine(String s) {
   s.trim();
+  if (strncasecmp(s.c_str(), "lte", 3) == 0 && (s.c_str()[3] == 0 || s.c_str()[3] == ' ')) { handleLteLine(s.c_str()); return; }
   if (strncasecmp(s.c_str(), "mqtt", 4) == 0 && (s.c_str()[4] == 0 || s.c_str()[4] == ' ')) { handleMqttLine(s.c_str()); return; }
   if (strncasecmp(s.c_str(), "wifi", 4) == 0 && (s.c_str()[4] == 0 || s.c_str()[4] == ' ')) { handleWifiLine(s.c_str()); return; }   // vor dem Kleinschreiben: Passwort ist gross/klein-empfindlich
   s.toLowerCase();
@@ -1313,6 +1525,7 @@ static void handleConsoleLine(String s) {
     Serial.println("# Daten (sonst ist die Ausgabe still): sensors | watch <s> | rc <s> | quiet");
     Serial.println("# Einstellungen: params | set <name> <wert> | save | wifi | wifi <name> <passwort> | wifi clear");
     Serial.println("# Server und Netz: mqtt | mqtt <host> <port> <benutzer> <passwort> | boat <kennung> | net (Status) | net auto|wifi");
+    Serial.println("# LTE: lte | lte apn <apn> | lte pin <pin> | lte on | lte off");
     return;
   }
   if (s == "status") {
@@ -1401,6 +1614,12 @@ void loop() {
         float dt = (millis() - tCnt) / 1000.0f; tCnt = millis();
         WIRE1_LOCK(); float v = batteryV(), a = currentMA(); WIRE1_UNLOCK();
         if (a > 0 && v > 0) { mahTotal += a * dt / 3600.0f; whTotal += v * (a / 1000.0f) * dt / 3600.0f; }
+        if (lte.connected()) {                         // LTE-Daten: MQTT-Nutzdaten mit 25 % Zuschlag fuer TLS und Protokoll (Schaetzung, verbindlich ist die Anzeige des SIM-Anbieters)
+          static uint32_t lastB = 0;
+          uint32_t tb = mqtt.txBytes() + mqtt.rxBytes();
+          if (tb >= lastB) { float mb = (tb - lastB) * 1.25f / 1.0e6f; lteMbTotal += mb; lteMbReset += mb; }
+          lastB = tb;
+        }
       }
       if (millis() - tSave >= 300000) { tSave = millis(); if (fabsf(mahTotal - lastSavedMah) > 0.5f) { lastSavedMah = mahTotal; saveCounters(); } }
     }
@@ -1417,7 +1636,7 @@ void loop() {
       } else if (ch >= 32 && consoleBuf.length() < 120) {
         consoleBuf += ch;
         // Echo, damit man sieht, was man tippt. Nach "wifi " und "mqtt " (Passwoerter) nur Sternchen.
-        bool secret = consoleBuf.length() > 5 && (strncasecmp(consoleBuf.c_str(), "wifi ", 5) == 0 || strncasecmp(consoleBuf.c_str(), "mqtt ", 5) == 0);
+        bool secret = consoleBuf.length() > 5 && (strncasecmp(consoleBuf.c_str(), "wifi ", 5) == 0 || strncasecmp(consoleBuf.c_str(), "mqtt ", 5) == 0 || strncasecmp(consoleBuf.c_str(), "lte pin", 7) == 0);
         Serial.print(secret ? '*' : ch);
       }
     }

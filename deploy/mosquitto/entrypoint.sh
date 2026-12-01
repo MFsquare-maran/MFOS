@@ -74,6 +74,7 @@ if [ "$DASH_ON" = "true" ]; then
     echo "topic read mfos/+/event"
     echo "topic read mfos/+/ack"
     echo "topic read mfos/+/tune"
+    echo "topic read mfos/+/console"
     echo "topic write mfos/+/cmd"
   } >> "$RUN/acl"
 fi

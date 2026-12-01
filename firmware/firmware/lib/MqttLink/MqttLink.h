@@ -23,6 +23,9 @@ public:
     uint32_t connectedSinceMs() const { return connectedSinceMs_; }
     // Ergebnis des letzten Fehlers (nur Text, nie Zugangsdaten)
     const char* lastError() const { return lastError_; }
+    // gesendete und empfangene Nutzdaten (Themen und Nachrichten), Grundlage des LTE-Datenzaehlers (Schaetzung)
+    uint32_t txBytes() const { return txBytes_; }
+    uint32_t rxBytes() const { return rxBytes_; }
 
     bool publish(const std::string& topic, const std::string& payload, int qos = 0, bool retain = false);
     // Holt die naechste empfangene Nachricht (aus der Warteschlange, nicht blockierend). false = keine.
@@ -37,6 +40,7 @@ public:
 private:
     void* client_ = nullptr;
     volatile bool connected_ = false;
+    volatile uint32_t txBytes_ = 0, rxBytes_ = 0;
     volatile uint32_t connectedSinceMs_ = 0;
     char lastError_[48] = {0};
     std::string statusTopic_, cmdTopic_;

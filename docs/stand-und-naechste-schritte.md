@@ -38,6 +38,13 @@ Das ist der **neueste** Stand. Die Abschnitte 1 bis 7 darunter stammen vom 28.11
 
 `MQTT_WEBSOCKETS=true`, `MQTT_DASH_USER`, `MQTT_DASH_PASSWORD` (mindestens 20 Zeichen, nur Buchstaben und Ziffern). Beim Proxy Host «Websockets Support» an. Die CSP (`deploy/web/Caddyfile`) erlaubt `wss://mfos.mfsquare.ch`. Nach Änderungen am Dashboard die Dateien auf den Server bringen und Strg+F5.
 
+### Nachtrag 01.12.2026: LTE und Konsole im Dashboard
+
+- **LTE per PPP gebaut** (nur Core 3.x, Umgebung `MFOS_Main_core3`), **nicht gebaut und nicht am Boot geprüft**. Reihenfolge: zuerst die Firmware auf Core 3.x bauen und Grundfunktionen prüfen, dann LTE (APN und PIN im Dashboard unter Einstellungen → Verbindung, «Nur LTE»). Details und Hardware-Risiken: `docs/verbindung-plan.md`.
+- **Konsole im Dashboard** (Status): ersetzt die USB-Konsole bei LTE. Server: Mosquitto neu bauen/starten (neue Rechte für das Thema `console`).
+- **Login-Seite** (eigener Dienst `mfos-auth`) ist in Portainer bestätigt (Besitzer: «das geht», Sitzung 24 h).
+- **Inbetriebnahme-Assistent auf dem Wasser** (geführte Testfahrten, daraus Parameter berechnen): besprochen, nicht gebaut. Das Ruder (Richtung, Mitte, Grenzen) ist laut Besitzer in Ordnung.
+
 ### So geht es weiter (Reihenfolge)
 
 1. **Start im Trockenen** (Propeller ab, GPS-Fix, im Fahrgebiet): Modus AUTO, Sollwerte in der Konsole (`watch 10`), Ruder dreht zum Wegpunkt, Stopp/NOT-AUS wirken.

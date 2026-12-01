@@ -346,7 +346,12 @@
   function evalAlarms() {
     const P = s.params, list = [];
     const add = (id, level, text) => list.push({ id, level, text });
-    if (!s.online) add('link', 'crit', 'Verbindung zum Boot verloren');
+    if (!s.online) {
+      // Echtbetrieb: unterscheiden, ob das Dashboard selbst nicht am Server haengt (Passwort fehlt, Abmelden hat es geloescht) oder das Boot schweigt
+      const live = M.source === 'real' && M.live;
+      if (live && M.live.state !== 'connected') add('link', 'crit', M.live.state === 'error' ? 'Dashboard nicht mit dem Server verbunden: ' + M.live.error : 'Dashboard nicht mit dem Server verbunden (Einstellungen → Datenquelle → Verbinden)');
+      else add('link', 'crit', 'Verbindung zum Boot verloren');
+    }
     if (s.leak) add('leak', 'crit', 'Wassereinbruch im Rumpf erkannt');
     // Funkverbindung zum Sender: nur wenn der Sender fuehrt (Manuell, Manuell Soft). In Autonom und Return Home darf das Boot weit weg sein.
     if (M.source === 'real' && s.rc.known && (s.mode === 'MANUAL' || s.mode === 'SOFT')) {
